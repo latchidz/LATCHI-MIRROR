@@ -1,10 +1,26 @@
-build/
+# Generated artifacts and local tools
+.cache/
+__pycache__/
+*.pyc
+/build/
 /dist/
-/build-*/
-/build_*/
-/release-*/
-.idea/
-.gradle/
-/x/
-local.properties
-/scrcpy-server
+/out/
+/package/
+/node_modules/
+*.log
+*.tmp
+# Never commit credentials or private operational notes
+.env
+.env.*
+!.env.example
+.netrc
+.git-credentials
+credentials.json
+key.properties
+*.jks
+*.keystore
+/skills/
+/memory/
+/work-notes/
+Arena work.md
+WORKSPACE_MEMORY.md

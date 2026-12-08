@@ -1,0 +1,8 @@
+{
+  "upstream": "https://github.com/Genymobile/scrcpy",
+  "base_tag": "v5.0.1",
+  "base_commit": "a60891aea193d92e7e5c3942700eca63f9d19a5f",
+  "local_client_commit": "5c381c1e0e8e18244c6a29c3b5b232367496ed44",
+  "remote_published": false,
+  "launcher_and_wrappers": "Additional full source supplied alongside scrcpy; hashed by package manifest."
+}

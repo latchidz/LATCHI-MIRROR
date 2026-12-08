@@ -1,238 +1,43 @@
-> [!WARNING]
-> **This GitHub repo (<https://github.com/Genymobile/scrcpy>) is the only official
-source for the project. Do not download releases from random websites, even if
-their name contains `scrcpy`.**
+# LATCHI Mirror — Windows x64
 
-# scrcpy (v5.0.1)
+نسخة مستقلة معدّلة من **scrcpy5.0.1** لعرض هاتف Android والتحكّم به من Windows، مع واجهة Win32 خفيفة. هذا مستودع المشروع المخصّص؛ ليس المستودع الرسمي لـGenymobile.
 
-<img src="app/data/scrcpy.svg" width="128" height="128" alt="scrcpy" align="right" />
+## المزايا
 
-_pronounced "**scr**een **c**o**py**"_
+- ملفات أداء Rapide USB / Ultra leger / Equilibre / Qualite؛ H.264 ومخزن فيديو0.
+- ملء الشاشة بلا إطار، وأوضاع FIT / FILL بالقصّ / STRETCH بالتمديد.
+- لوحة عائمة لضبط سطوع الصورة وRGB، وفلاتر Natural/Warm/Cool وتنعيم/Nearest.
+- F8إعدادات، F9مقاس، F10إخفاء الواجهة تمامًا، F11ملء الشاشة، Escلغلق اللوحة ثم مغادرة ملء الشاشة.
+- حارس اللحاق بالتراكم عند IDR صالح، دون إسقاط حزم مرجعية عشوائيًا أو المساس بالصوت أو تغيير مقاس معلّق.
+- رجوع إلى OpenGL ثم العرض البرمجي عند فشل إنشاء العارض المفضّل.
 
-This application mirrors Android devices (video and audio) connected via USB or
-[TCP/IP](doc/connection.md#tcpip-wireless) and allows control using the
-computer's keyboard and mouse. It does not require _root_ access or an app
-installed on the device. It works on _Linux_, _Windows_, and _macOS_.
+## التحميل والتشغيل
 
-[![Linux](https://img.shields.io/badge/Linux-download-orange?style=for-the-badge&logo=linux)](doc/linux.md)&nbsp;
-[![Windows](https://img.shields.io/badge/Windows-download-blue?style=for-the-badge&logo=windows)](doc/windows.md)&nbsp;
-[![macOS](https://img.shields.io/badge/macOS-download-brightgreen?style=for-the-badge&logo=apple)](doc/macos.md)&nbsp;
+حزمة Windows الجاهزة وملف البصمة مخصّصان لقسم **Releases** في هذا المستودع الخاص؛ يتطلّب الوصول تسجيل الدخول بحساب مخوّل. شغّل `LATCHI Mirror.exe` بعد فكّ ZIP كاملًا، وفعّل USB debugging ووافق على RSA في هاتفك. المصدر هنا مستقل عن ملفات البناء المؤقتة.
 
-![screenshot](assets/screenshot-debian-600.jpg)
+- [الدليل العربي الكامل](README-AR.md)
+- [الدليل المصوّر نصيًا — HTML دون موارد خارجية](START-HERE.html)
+- [إعادة البناء والاختبارات](BUILD.md)
+- [نتائج التحقق وحدودها](release/v1.0.0-verification.json)
+- [مصدر المشروع وأصله](SOURCE-PROVENANCE.md)
 
-It focuses on:
+## البناء
 
- - **lightness**: native, displays only the device screen
- - **performance**: 30~120fps, depending on the device
- - **quality**: 1920×1080 or above
- - **low latency**: [35~70ms][lowlatency]
- - **low startup time**: ~1 second to display the first image
- - **non-intrusiveness**: nothing is left installed on the Android device
- - **user benefits**: no account, no ads, no internet required
- - **freedom**: free and open source software
-
-[lowlatency]: https://github.com/Genymobile/scrcpy/pull/646
-
-Its features include:
- - [audio forwarding](doc/audio.md) (Android 11+)
- - [recording](doc/recording.md)
- - [virtual display](doc/virtual-display.md)
- - mirroring with [Android device screen off](doc/device.md#turn-screen-off)
- - [copy-paste](doc/control.md#copy-paste) in both directions
- - [configurable quality](doc/video.md)
- - [camera mirroring](doc/camera.md) (Android 12+)
- - [mirroring as a webcam (V4L2)](doc/v4l2.md) (Linux-only)
- - physical [keyboard][hid-keyboard] and [mouse][hid-mouse] simulation (HID)
- - [gamepad](doc/gamepad.md) support
- - [OTG mode](doc/otg.md)
- - and more…
-
-[hid-keyboard]: doc/keyboard.md#physical-keyboard-simulation
-[hid-mouse]: doc/mouse.md#physical-mouse-simulation
-
-## Prerequisites
-
-The Android device requires at least API 21 (Android 5.0).
-
-[Audio forwarding](doc/audio.md) is supported for API >= 30 (Android 11+).
-
-Make sure you [enabled USB debugging][enable-adb] on your device(s).
-
-[enable-adb]: https://developer.android.com/studio/debug/dev-options#enable
-
-On some devices (especially Xiaomi), you might get the following error:
-
-```
-Injecting input events requires the caller (or the source of the instrumentation, if any) to have the INJECT_EVENTS permission.
+```bash
+python3 prepare_sdk.py
+bash build-win64.sh
+# Native automated tests after installing the documented dependencies:
+bash verify-native.sh
 ```
 
-In that case, you need to enable [an additional option][control] `USB debugging
-(Security Settings)` (this is an item different from `USB debugging`) to control
-it using a keyboard and mouse. Rebooting the device is necessary once this
-option is set.
+انظر BUILD.md للمتطلبات. `scrcpy/` يحتوي المصدر الكامل المعدّل، و`launcher/` يحتوي مشغّل Win32. ملفات `third-party/sources/` تحافظ على المصادر التابعة المطلوبة للترخيص. لا يحتاج البناء مفاتيح أو خدمة مدفوعة.
 
-[control]: https://github.com/Genymobile/scrcpy/issues/70#issuecomment-373286323
+## حدود مثبتة بوضوح
 
-Note that USB debugging is not required to run scrcpy in [OTG mode](doc/otg.md).
+بُنيت ملفات Windows x64 وشُغّلت في Wine64، مع اختبارات ألوان وفيديو H.264 ومسار الشاشة الفعلي بإطارات اصطناعية. **لا اختبار هاتف موصول أو Windows/GPU مادي، ولا قياس تأخير من الهاتف للشاشة أو ضمان سرعة مقارنة بالأصل أو تأخير صفر.** النسخة غير موقّعة رقميًا وغير معتمدة بمسح مضاد فيروسات شامل.
 
+التطبيق والمشغّل ومكتبات الوسائط x64؛ مساعد Google ADB الرسمي ومكتبتاه x86 كما في حزمة scrcpy-win64 الأصلية، ويعملان عبر توافق Windows x64 المعتاد. لا إصدار32-bit للتطبيق.
 
-## Get the app
+## المصدر والترخيص
 
- - [Linux](doc/linux.md)
- - [Windows](doc/windows.md) (read [how to run](doc/windows.md#run))
- - [macOS](doc/macos.md)
-
-
-## Must-know tips
-
- - [Reducing resolution](doc/video.md#size) may greatly improve performance
-   (`scrcpy -m1024`)
- - [_Right-click_](doc/mouse.md#mouse-bindings) triggers `BACK`
- - [_Middle-click_](doc/mouse.md#mouse-bindings) triggers `HOME`
- - <kbd>Alt</kbd>+<kbd>f</kbd> toggles [fullscreen](doc/window.md#fullscreen)
- - There are many other [shortcuts](doc/shortcuts.md)
-
-
-## Usage examples
-
-There are a lot of options, [documented](#user-documentation) in separate pages.
-Here are just some common examples.
-
- - Capture the screen in H.265 (better quality), limit the size to 1920, limit
-   the frame rate to 60fps, disable audio, and control the device by simulating
-   a physical keyboard:
-
-    ```bash
-    scrcpy --video-codec=h265 --max-size=1920 --max-fps=60 --no-audio --keyboard=uhid
-    scrcpy --video-codec=h265 -m1920 --max-fps=60 --no-audio -K  # short version
-    ```
-
- - Start VLC in a new virtual display (separate from the device display):
-
-    ```bash
-    scrcpy --new-display=1920x1080 --start-app=org.videolan.vlc
-    ```
-
- - Start VLC in a new _flex_ display using H.265 with a bitrate of 16 Mbps,
-   while keeping the display active so it does not turn off:
-
-    ```bash
-    scrcpy --new-display -x --keep-active --start-app=org.videolan.vlc --video-codec=h265 -b16M
-    ```
-
- - Record the device camera in H.265 at 1920x1080 (and microphone) to an MP4
-   file:
-
-    ```bash
-    scrcpy --video-source=camera --video-codec=h265 --camera-size=1920x1080 --record=file.mp4
-    ```
-
- - Capture the device front camera and expose it as a webcam on the computer (on
-   Linux):
-
-    ```bash
-    scrcpy --video-source=camera --camera-size=1920x1080 --camera-facing=front --v4l2-sink=/dev/video2 --no-playback
-    ```
-
- - Control the device without mirroring by simulating a physical keyboard and
-   mouse (USB debugging not required):
-
-    ```bash
-    scrcpy --otg
-    ```
-
- - Control the device using gamepads plugged into the computer:
-
-    ```bash
-    scrcpy --gamepad=uhid
-    scrcpy -G  # short version
-    ```
-
-## User documentation
-
-The application provides a lot of features and configuration options. They are
-documented in the following pages:
-
- - [Connection](doc/connection.md)
- - [Video](doc/video.md)
- - [Audio](doc/audio.md)
- - [Control](doc/control.md)
- - [Keyboard](doc/keyboard.md)
- - [Mouse](doc/mouse.md)
- - [Gamepad](doc/gamepad.md)
- - [Device](doc/device.md)
- - [Window](doc/window.md)
- - [Recording](doc/recording.md)
- - [Virtual display](doc/virtual-display.md)
- - [Tunnels](doc/tunnels.md)
- - [OTG](doc/otg.md)
- - [Camera](doc/camera.md)
- - [Video4Linux](doc/v4l2.md)
- - [Shortcuts](doc/shortcuts.md)
-
-
-## Resources
-
- - [FAQ](FAQ.md)
- - [Translations][wiki] (not necessarily up to date)
- - [Build instructions](doc/build.md)
- - [Developers](doc/develop.md)
- - [Verify release signatures](doc/verify-release.md)
-
-[wiki]: https://github.com/Genymobile/scrcpy/wiki
-
-
-## Articles
-
-- [Introducing scrcpy][article-intro]
-- [Scrcpy now works wirelessly][article-tcpip]
-- [Scrcpy 2.0, with audio][article-scrcpy2]
-
-[article-intro]: https://blog.rom1v.com/2018/03/introducing-scrcpy/
-[article-tcpip]: https://www.genymotion.com/blog/open-source-project-scrcpy-now-works-wirelessly/
-[article-scrcpy2]: https://blog.rom1v.com/2023/03/scrcpy-2-0-with-audio/
-
-## Contact
-
-You can open an [issue] for bug reports, feature requests or general questions.
-
-For bug reports, please read the [FAQ](FAQ.md) first, you might find a solution
-to your problem immediately.
-
-[issue]: https://github.com/Genymobile/scrcpy/issues
-
-You can also use:
-
- - Reddit: [`r/scrcpy`](https://www.reddit.com/r/scrcpy)
- - BlueSky: [`@scrcpy.bsky.social`](https://bsky.app/profile/scrcpy.bsky.social)
- - Twitter: [`@scrcpy_app`](https://twitter.com/scrcpy_app)
-
-
-## Donate
-
-I'm [@rom1v](https://github.com/rom1v), the author and maintainer of _scrcpy_.
-
-If you appreciate this application, you can [support my open source
-work][donate]:
- - [GitHub Sponsors](https://github.com/sponsors/rom1v)
- - [Liberapay](https://liberapay.com/rom1v/)
- - [PayPal](https://paypal.me/rom2v)
-
-[donate]: https://blog.rom1v.com/about/#support-my-open-source-work
-
-## License
-
-    Copyright (C) 2018 Genymobile
-    Copyright (C) 2018-2026 Romain Vimont
-
-    Licensed under the Apache License, Version 2.0 (the "License");
-    you may not use this file except in compliance with the License.
-    You may obtain a copy of the License at
-
-        http://www.apache.org/licenses/LICENSE-2.0
-
-    Unless required by applicable law or agreed to in writing, software
-    distributed under the License is distributed on an "AS IS" BASIS,
-    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-    See the License for the specific language governing permissions and
-    limitations under the License.
+الأصل: [Genymobile/scrcpy](https://github.com/Genymobile/scrcpy) — tagv5.0.1. حقوق المصدر والمكتبات محفوظة. الإضافات تحت Apache-2.0، مع تراخيص مستقلة للمكتبات في `licenses/` وTHIRD-PARTY-NOTICES.txt. المستودع لا يحتوي مفاتيح أو مذكّرات تشغيل خاصة، ولا يغيّر المستودع الرسمي.

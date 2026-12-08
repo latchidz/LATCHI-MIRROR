@@ -1,0 +1,14 @@
+# Preserve the exact delivered source bytes across platforms.
+* -text
+*.png binary
+*.ico binary
+*.jar binary
+*.xz binary
+*.gz binary
+*.zip binary
+
+# Preserve third-party notices and the exact source patch verbatim.
+licenses/** -whitespace
+*.patch -whitespace
+**/LICENSE -whitespace
+LICENSE -whitespace

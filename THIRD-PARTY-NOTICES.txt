@@ -1,0 +1,37 @@
+LATCHI Mirror 1.0.0 / Windows x64
+
+This is an independent modified distribution of scrcpy 5.0.1 (Apache-2.0).
+Original source: https://github.com/Genymobile/scrcpy
+Original copyright notices are retained in LICENSE.txt and the complete source.
+New LATCHI code is Apache-2.0. No affiliation or endorsement is claimed.
+
+Runtime DLLs and Android server are byte-identical to the verified official
+scrcpy-win64-v5.0.1 assets. Only the PC client is modified; the launcher is new.
+
+FFmpeg 9.0.2: LGPL 2.1 or later, confirmed by the actual shipped avcodec DLL.
+  Full original source: _source/third-party/ffmpeg-9.0.2.tar.xz
+  Actual configuration and license: licenses/FFmpeg-*
+  Upstream matching build scripts: _source/latchi-mirror/scrcpy/app/deps/
+  The DLLs remain dynamically linked and replaceable with ABI-compatible builds.
+  Source includes the original copyright and non-LGPL per-file notices.
+  Where relevant, this software is based in part on work of the Independent
+  JPEG Group. No changes to IJG-derived FFmpeg files were made here.
+libusb 1.0.30: LGPL 2.1 or later. Full original source is included.
+SDL 3.4.18: zlib license; unmodified source URL/hash pinned in prepare_sdk.py.
+dav1d 1.5.4: BSD-2-Clause (plus upstream file notices); source/COPYING included.
+zlib: zlib license; notice included for the runtime dependency.
+Google platform-tools 37.0.1: original aggregate NOTICE.txt included, covering
+  ADB and its bundled components. These three official helper binaries are x86
+  even in upstream's win64 distribution; standard Windows x64 supports them.
+MinGW-w64 CRT: notices in licenses/MinGW-w64-copyright.txt.
+GCC libgcc/libstdc++: GPL with GCC Runtime Library Exception3.1; the full exception
+  and notices are in licenses/GCC-and-libstdc++-copyright.txt. Launcher statically
+  links these runtime portions under the exception; no extra C++ DLL is needed.
+Windows system DLLs/fonts are not redistributed.
+
+The full modified client and native launcher source/build instructions are under
+_source/latchi-mirror. The source tarballs are original verified downloads, and
+all upstream dependency build scripts are preserved. You may inspect, modify,
+rebuild, and relink within the applicable licenses. No anti-relinking restriction
+or locked-down installer is imposed. Hardware/phone operation and zero latency
+are not certified. See VERIFICATION.json and README-AR.md for precise limits.
