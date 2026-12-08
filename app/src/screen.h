@@ -1,3 +1,4 @@
+/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
 #ifndef SC_SCREEN_H
 #define SC_SCREEN_H
 
@@ -17,6 +18,7 @@
 #include "frame_buffer.h"
 #include "input_manager.h"
 #include "mouse_capture.h"
+#include "mirror_controls.h"
 #include "options.h"
 #include "texture.h"
 #include "trait/key_processor.h"
@@ -75,6 +77,7 @@ struct sc_screen {
 #endif
 
     enum sc_render_fit render_fit;
+    struct sc_mirror_controls mirror; // LATCHI renderer-local controls
 
     struct sc_size frame_size;
     struct sc_size content_size; // rotated frame_size

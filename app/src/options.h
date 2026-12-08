@@ -1,3 +1,4 @@
+/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
 #ifndef SCRCPY_OPTIONS_H
 #define SCRCPY_OPTIONS_H
 
@@ -251,6 +252,7 @@ enum sc_shortcut_mod {
 enum sc_render_fit {
     SC_RENDER_FIT_AUTO,
     SC_RENDER_FIT_LETTERBOX,
+    SC_RENDER_FIT_COVER, // LATCHI: centered aspect-preserving crop
     SC_RENDER_FIT_STRETCHED,
     SC_RENDER_FIT_UNSCALED,
 };

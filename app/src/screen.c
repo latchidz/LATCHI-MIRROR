@@ -1,3 +1,4 @@
+/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
 #include "screen.h"
 
 #include <assert.h>
@@ -6,6 +7,7 @@
 
 #include "events.h"
 #include "icon.h"
+#include "mirror_renderer.h"
 #include "options.h"
 #include "util/log.h"
 #include "util/sdl.h"
@@ -217,6 +219,16 @@ compute_content_rect(struct sc_size window_size, struct sc_size content_size,
         return;
     }
 
+    if (!is_icon && render_fit == SC_RENDER_FIT_COVER) {
+        struct sc_mirror_rect r;
+        if (sc_mirror_compute_rect(window_size.width, window_size.height,
+                                    content_size.width, content_size.height,
+                                    SC_MIRROR_FILL, &r)) {
+            *rect = (SDL_FRect) {r.x, r.y, r.w, r.h};
+            return;
+        }
+    }
+
     assert(is_icon || render_fit == SC_RENDER_FIT_LETTERBOX);
 
     if (is_optimal_size(window_size, content_size)) {
@@ -303,6 +315,10 @@ sc_screen_render(struct sc_screen *screen, bool update_content_rect) {
         srcrect = &frame_rect;
     }
 
+    if (!screen->is_icon_active) {
+        sc_mirror_controls_apply(&screen->mirror, texture);
+    }
+
     bool ok = false;
     if (orientation == SC_ORIENTATION_0) {
         // always align to a physical pixel
@@ -339,7 +355,17 @@ sc_screen_render(struct sc_screen *screen, bool update_content_rect) {
         LOGE("Could not render texture: %s", SDL_GetError());
     }
 
+    if (!screen->is_icon_active) {
+        sc_mirror_controls_tint(&screen->mirror, renderer, &geometry);
+    }
+
 end:
+    if (screen->video && !screen->disconnected) {
+        struct sc_size ws = sc_sdl_get_window_size(screen->window);
+        sc_mirror_controls_layout(&screen->mirror, ws.width, ws.height);
+        sc_mirror_controls_draw(&screen->mirror, renderer);
+    }
+    screen->mirror.last_redraw = SDL_GetTicks();
     sc_sdl_render_present(renderer);
 }
 
@@ -517,6 +543,7 @@ sc_screen_frame_sink_push_session(struct sc_frame_sink *sink,
 bool
 sc_screen_init(struct sc_screen *screen,
                const struct sc_screen_params *params) {
+    memset(&screen->mirror, 0, sizeof(screen->mirror));
     screen->controller = params->controller;
 
     screen->resize_pending = false;
@@ -613,7 +640,7 @@ sc_screen_init(struct sc_screen *screen,
         goto error_destroy_fps_counter;
     }
 
-    screen->renderer = SDL_CreateRenderer(screen->window, NULL);
+    screen->renderer = sc_mirror_create_renderer(screen->window);
     if (!screen->renderer) {
         LOGE("Could not create renderer: %s", SDL_GetError());
         goto error_destroy_window;
@@ -735,6 +762,12 @@ sc_screen_init(struct sc_screen *screen,
     screen->open = false;
 #endif
 
+    sc_mirror_controls_init(&screen->mirror, true);
+    screen->mirror.fit = params->render_fit == SC_RENDER_FIT_COVER
+                      ? SC_MIRROR_FILL
+                      : params->render_fit == SC_RENDER_FIT_STRETCHED
+                      ? SC_MIRROR_STRETCH : SC_MIRROR_FIT;
+
     if (!screen->video) {
         // Show the window immediately
         screen->window_shown = true;
@@ -838,6 +871,7 @@ sc_screen_join(struct sc_screen *screen) {
 
 void
 sc_screen_destroy(struct sc_screen *screen) {
+    sc_mirror_controls_destroy(&screen->mirror);
 #ifndef NDEBUG
     assert(!screen->open);
 #endif
@@ -1109,6 +1143,7 @@ sc_screen_resize_to_fit(struct sc_screen *screen) {
         return;
     }
 
+    if (screen->render_fit == SC_RENDER_FIT_COVER) return;
     assert(screen->render_fit == SC_RENDER_FIT_LETTERBOX);
 
     struct sc_point point = sc_sdl_get_window_position(screen->window);
@@ -1170,6 +1205,38 @@ sc_disconnect_on_timeout(struct sc_disconnect *d, void *userdata) {
 
 void
 sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
+    if (screen->video && screen->window_shown && !screen->disconnected) {
+        struct sc_size ws = sc_sdl_get_window_size(screen->window);
+        sc_mirror_controls_layout(&screen->mirror, ws.width, ws.height);
+        enum sc_mirror_action action;
+        if (sc_mirror_controls_event(&screen->mirror, event, &action)) {
+            enum sc_mirror_fit fit = screen->mirror.fit;
+            if (screen->render_fit != SC_RENDER_FIT_UNSCALED
+                    || fit != SC_MIRROR_FIT) {
+                screen->render_fit = fit == SC_MIRROR_FILL ? SC_RENDER_FIT_COVER
+                                   : fit == SC_MIRROR_STRETCH ? SC_RENDER_FIT_STRETCHED
+                                   : SC_RENDER_FIT_LETTERBOX;
+            }
+            if (action == SC_MIRROR_ACTION_FULLSCREEN) {
+                sc_screen_toggle_fullscreen(screen);
+            } else if (action == SC_MIRROR_ACTION_EXIT_FULLSCREEN) {
+                if (SDL_GetWindowFlags(screen->window) & SDL_WINDOW_FULLSCREEN)
+                    sc_screen_toggle_fullscreen(screen);
+            } else if (action == SC_MIRROR_ACTION_QUIT) {
+                SDL_Event quit = {.type = SDL_EVENT_QUIT};
+                SDL_PushEvent(&quit);
+            }
+            if (screen->mirror.dirty
+                    && (event->type != SDL_EVENT_MOUSE_MOTION
+                        || SDL_GetTicks() - screen->mirror.last_redraw >= 16)) {
+                // Do not redraw at a gaming mouse's 1000Hz polling rate.
+                // Video frames are never delayed by this UI-only coalescing.
+                screen->mirror.dirty = false;
+                sc_screen_render(screen, true);
+            }
+            return;
+        }
+    }
     switch (event->type) {
         case SC_EVENT_OPEN_WINDOW: {
             struct sc_size *size = event->user.data1;

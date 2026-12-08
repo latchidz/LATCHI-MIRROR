@@ -1,7 +1,9 @@
+/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
 #include "common.h"
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 #ifdef HAVE_V4L2
 # include <libavdevice/avdevice.h>
 #endif
@@ -18,6 +20,7 @@
 #include "util/net.h"
 #include "util/term.h"
 #include "version.h"
+#include "mirror_controls.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -33,6 +36,11 @@ main_scrcpy(int argc, char *argv[]) {
     setbuf(stderr, NULL);
 #endif
 
+    if (argc > 1 && (!strcmp(argv[1], "--mirror-demo")
+                    || !strcmp(argv[1], "--mirror-self-test"))) {
+        return sc_mirror_demo(argc, argv);
+    }
+    printf("LATCHI Mirror 1.0.0 x64 / modified scrcpy client\n");
     printf("scrcpy " SCRCPY_VERSION
            " <https://github.com/Genymobile/scrcpy>\n");
 

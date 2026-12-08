@@ -1,3 +1,4 @@
+/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
 #include "decoder.h"
 
 #include <errno.h>
@@ -7,6 +8,7 @@
 #include <libavutil/error.h>
 
 #include "util/log.h"
+#include "mirror_latency.h"
 
 /** Downcast packet_sink to decoder */
 #define DOWNCAST(SINK) container_of(SINK, struct sc_decoder, packet_sink)
@@ -29,6 +31,13 @@ sc_decoder_create_context(const char *decoder_name, const AVCodec *codec,
     }
 
     ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
+    if (params->codec_type == AVMEDIA_TYPE_VIDEO) {
+        // LATCHI: slice workers can help throughput without frame-thread delay.
+        // Hardware decoding still follows the upstream auto/fallback path.
+        int cores = SDL_GetNumLogicalCPUCores();
+        ctx->thread_type = FF_THREAD_SLICE;
+        ctx->thread_count = cores >= 8 ? 4 : cores >= 2 ? 2 : 1;
+    }
 
     if (copy_opaque) {
         // Propagate AVPacket.opaque_ref (the recv_date) to the decoded AVFrame
@@ -299,6 +308,10 @@ sc_decoder_decode(struct sc_decoder *decoder) {
 
         enum sc_sink_result result;
         if (dp.type == SC_DECODER_PACKET_TYPE_AV_PACKET) {
+            if (dp.mirror_reset) {
+                // Never call this concurrently from the producer/UI thread.
+                avcodec_flush_buffers(decoder->ctx);
+            }
             result = sc_decoder_process_packet(decoder, dp.packet);
             av_packet_free(&dp.packet);
         } else {
@@ -400,6 +413,14 @@ sc_decoder_push(struct sc_decoder *decoder, const AVPacket *packet) {
         return SC_SINK_KO;
     }
 
+    size_t caught_up = sc_mirror_latency_prune(&decoder->queue,
+        decoder->mirror_latency_guard,
+        decoder->params->codec_type == AVMEDIA_TYPE_VIDEO
+            && decoder->params->codec_id == AV_CODEC_ID_H264, p);
+    if (caught_up) {
+        LOGD("LATCHI: released %u stale packets at a fresh H.264 keyframe",
+             (unsigned) caught_up);
+    }
     struct sc_decoder_packet *dp =
         sc_vecdeque_push_uninitialized(&decoder->queue);
     if (!dp) {
@@ -410,6 +431,7 @@ sc_decoder_push(struct sc_decoder *decoder, const AVPacket *packet) {
     }
 
     dp->type = SC_DECODER_PACKET_TYPE_AV_PACKET;
+    dp->mirror_reset = caught_up != 0;
     dp->packet = p;
 
     sc_cond_signal(&decoder->cond);
@@ -438,6 +460,7 @@ sc_decoder_push_session(struct sc_decoder *decoder,
     }
 
     dp->type = SC_DECODER_PACKET_TYPE_SESSION;
+    dp->mirror_reset = false;
     dp->session = *session;
 
     sc_cond_signal(&decoder->cond);
@@ -494,6 +517,8 @@ sc_decoder_init(struct sc_decoder *decoder, const char *name,
 
     decoder->hwdec = hwdec;
     decoder->copy_opaque = copy_opaque;
+    const char *guard = getenv("LATCHI_LATENCY_GUARD");
+    decoder->mirror_latency_guard = !guard || strcmp(guard, "0");
 
     sc_vecdeque_init(&decoder->queue);
     decoder->stopped = false;

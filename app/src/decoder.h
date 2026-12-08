@@ -1,3 +1,4 @@
+/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
 #ifndef SC_DECODER_H
 #define SC_DECODER_H
 
@@ -19,6 +20,7 @@ enum sc_decoder_packet_type {
 
 struct sc_decoder_packet {
     enum sc_decoder_packet_type type;
+    bool mirror_reset; // flush only on the decoding thread, at a fresh keyframe
     union {
         struct sc_stream_session session;
         AVPacket *packet;
@@ -33,6 +35,7 @@ struct sc_decoder {
 
     const char *name; // must be statically allocated (e.g. a string literal)
     bool copy_opaque;
+    bool mirror_latency_guard;
 
     struct sc_hwdec *hwdec; // optional, only for video
 
