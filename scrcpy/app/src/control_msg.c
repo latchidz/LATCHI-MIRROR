@@ -1,3 +1,4 @@
+/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 #include "control_msg.h"
 
 #include <assert.h>
@@ -361,8 +362,23 @@ sc_control_msg_is_droppable(const struct sc_control_msg *msg) {
     // UHID_INPUT messages for this device to be invalid.
     // Cannot drop UHID_DESTROY messages either, because a further UHID_CREATE
     // with the same id may fail.
-    return msg->type != SC_CONTROL_MSG_TYPE_UHID_CREATE
-        && msg->type != SC_CONTROL_MSG_TYPE_UHID_DESTROY;
+    switch (msg->type) {
+        case SC_CONTROL_MSG_TYPE_UHID_CREATE:
+        case SC_CONTROL_MSG_TYPE_UHID_DESTROY:
+        case SC_CONTROL_MSG_TYPE_UHID_INPUT:
+        case SC_CONTROL_MSG_TYPE_RESET_VIDEO:
+            return false; // HID reports include releases; never discard them
+        case SC_CONTROL_MSG_TYPE_INJECT_KEYCODE:
+            return msg->inject_keycode.action == AKEY_EVENT_ACTION_DOWN
+                && msg->inject_keycode.repeat; // only OS auto-repeat may drop
+        case SC_CONTROL_MSG_TYPE_INJECT_TOUCH_EVENT:
+            return msg->inject_touch_event.action == AMOTION_EVENT_ACTION_MOVE
+                || msg->inject_touch_event.action == AMOTION_EVENT_ACTION_HOVER_MOVE;
+        case SC_CONTROL_MSG_TYPE_BACK_OR_SCREEN_ON:
+            return false;
+        default:
+            return true;
+    }
 }
 
 void

@@ -1,12 +1,44 @@
-# Source provenance
+# LATCHI Mirror 1.1.0 source provenance
 
-- Official upstream: https://github.com/Genymobile/scrcpy
-- Pinned release: v5.0.1
-- Upstream commit: `a60891aea193d92e7e5c3942700eca63f9d19a5f`
-- Original delivered modified-client ID: `5c381c1e0e8e18244c6a29c3b5b232367496ed44`
-- Verified client-history parent preserved here: `5c381c1e0e8e18244c6a29c3b5b232367496ed44`
-- Exact original client commit object recovered: **yes**
-- The following packaging commit moves the client under `scrcpy/` and adds the native launcher, full build scripts, guides and licenses. The upstream and modified-client history remain reachable.
-- The original delivered Windows ZIP is unchanged: SHA256 `f962cf6ad47a367800f3d0d95bc0ad64ae02aa869207c97886ce7a40ca724a17`,25881518bytes. Its executable checksums and verification limits are in `release/`.
-- `scrcpy-changes.patch` applies the complete client modification to the pinned upstream source. `UPSTREAM.json` is original delivery provenance, not a declaration that an upstream remote was modified.
-- No changes are pushed to Genymobile/scrcpy. No private notes, credentials or local tool caches belong in this repository.
+- Official base: https://github.com/Genymobile/scrcpy, **v5.0.1**,
+  commit `a60891aea193d92e7e5c3942700eca63f9d19a5f`.
+- Historical1.0.0 modified client: `5c381c1e0e8e18244c6a29c3b5b232367496ed44`.
+  That exact commit object and original upstream history remain reachable.
+- Standalone project packaging baseline:
+  `93288e32d92733a742f1f3cebf73d57d55832407`. It moved the complete client under
+  `scrcpy/` and added launcher/build/license/provenance files;1.1.0 updates this
+  same project, not a new unrelated repository.
+- **Current complete standalone source commit is recorded in the delivered
+  root `MANIFEST.json` and external versioned ZIP receipt.** It is not embedded
+  into its own tracked source files, which would be self-referential.
+- `scrcpy-changes.patch` is the COMPLETE binary-safe difference from the pinned
+  upstream tree to the current `scrcpy/` subtree, not just the delta from1.0.0.
+  It applies from a pristine upstream root with `git apply`. Patch reapplication
+  and byte-for-byte equality of the reconstructed client are release checks.
+- `_source/latchi-mirror/` in the ZIP exports the full tracked standalone source,
+  including launcher/test fixtures/build scripts/notices and unchanged Android
+  source. No `.git`, private notes, credentials, tool caches or Wine prefixes.
+- Dependency source tarballs remain under that source tree's
+  `third-party/sources/`, once only (FFmpeg9.0.2,libusb1.0.30,dav1d1.5.4).
+  Their original notices and pinned URLs/hashes are retained. The unmodified
+  SDL3.4.18 source URL/hash is in `prepare_sdk.py`; zlib and Google component
+  aggregate notices are under `licenses/`.
+- `prepare_sdk.py` pins/verifies official archive/server and exact public ABI
+  source headers, generating import libraries from verified Windows DLL
+  exports. It does not pretend that Debian's native FFmpeg DLLs are ABI-matched.
+- Only the Windows client and launcher are newly built for1.1.0. Android server,
+  protocol version5.0.1,ADB and media DLLs are unmodified verified official
+  assets. The native and Windows tests intentionally use different native ABI
+  versions; shipped DLL tests run with the actual Windows runtime.
+- Original1.0.0 ZIP is preserved separately: **25,881,518bytes**, SHA256
+  `f962cf6ad47a367800f3d0d95bc0ad64ae02aa869207c97886ce7a40ca724a17`.
+  Its old receipts stay under `release/v1.0.0-*`; they are NOT1.1.0 test evidence.
+- Full current test counts/limitations: `release/v1.1.0-verification.json` and
+  root `VERIFICATION.json` in the runnable ZIP. Only sanitized summaries are
+  distributed, not machine environment dumps or operational/session logs.
+- No changes are pushed to Genymobile/scrcpy. Authorized private publication
+  target remains `latchidz/LATCHI-MIRROR`; publication is NOT verified and does
+  not block the local portable ZIP (`PUBLICATION.json`).
+
+Source/build verification is not a physical OnePlus or Windows certification,
+not a measured latency improvement, and not release signing.

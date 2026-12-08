@@ -1,34 +1,54 @@
-# LATCHI Mirror 1.0.0 modification notice
+# LATCHI Mirror 1.1.0 modification notice
 
-This is an independent modified distribution, **not an official Genymobile
-release**. Original upstream copyright/license notices are retained.
+Independent modified distribution, **not an official or endorsed Genymobile,
+OnePlus or Qualcomm release**. Original copyright and license notices remain.
+New LATCHI modifications are Apache-2.0.
 
 Base: Genymobile/scrcpy `v5.0.1`, commit
 `a60891aea193d92e7e5c3942700eca63f9d19a5f` (Apache-2.0).
+Android server and protocol version5.0.1 are **unchanged**. Do not change the
+Meson protocol version simply to match the LATCHI Windows product version.
 
-Modified client files are marked and supplied in full. New `mirror_*` modules
-implement renderer-local floating controls, saved brightness/RGB preferences,
-fit/fill/stretch geometry, safe H.264 IDR catch-up, renderer creation fallback,
-and an explicitly offline UI diagnostic. Integration changes affect the screen,
-decoder, CLI crop mode, Windows metadata and build/test lists. Software decode
-threading is slice-only with a conservative worker cap. The server/protocol
-version and Android source are unchanged. The external native Win32 launcher
-and reproducible cross-build scripts are under `../launcher` and the parent
-source directory in the delivered package.
+## Retained from1.0.0
 
-Original scrcpy already provides low-delay decoding, optional hardware decoding
-and a latest-frame display buffer. These are retained upstream features, not
-new inventions or performance measurements of this distribution.
+Renderer-local floating controls and saved RGB/brightness preferences;
+fit/centered-fill-crop/stretch geometry; hidden HUD; F8/F9/F10/F11/Escape;
+software-decoder slice-only threading capped at4 workers; renderer-creation
+fallback; explicit offline demo and pixel diagnostic. H.264 catch-up requires
+an actual IDR and keyframe flag,8 pending packets and no pending geometry/session
+marker; the decoder thread flushes itself. No arbitrary reference-frame dropping
+or audio catch-up. Upstream already provides low-delay/hardware decoding and
+latest-frame display; these are not inventions of this distribution.
 
-No arbitrary reference-frame dropping: catch-up requires an actual H.264 IDR,
-a keyframe flag, at least8 pending packets and no queued geometry/session marker.
-The decoder-thread flush is tested against actual synthetic H.264 streams.
-This does not impose a hard queue bound, guarantee zero latency, or establish
-that this distribution is universally faster than stock scrcpy.
+## Added/fixed in1.1.0
 
-Main package includes full modified source, LGPL dependency source tarballs,
-licenses and explicit verification limitations. No physical phone, Windows
-hardware, USB capture/audio or actual latency measurement was available.
+- `mirror_safety.[ch]`: scaled deadzones, safe full-report coalescing with
+  button/hat/lifecycle/neutral barriers, and interaction-aware video watchdog.
+- `input_manager`, HID/UHID/AOA and gamepad processor: idempotent device ownership,
+  direct post-connection startup sync, duplicate-ID protection, unchanged-report
+  suppression, explicit neutral/release and recenter/release-before-rearm.
+- Controller/message path preserves HID and key/touch transition reports beyond
+  the old soft limit; normal exit permits a bounded100ms flush. This is not a
+  hard protected-event queue cap or transport-send timeout.
+- Screen/event loop: F6 release,F7 existing RESET_VIDEO, focus/settings/pause
+  safety, stalled-video timeout, decode/upload/present failures requesting bounded
+  recovery with exit75. Remove event watcher before destroying render resources.
+- Source-based actual-input regression tests, including startup-event consumption,
+  duplicate/hotplug cases, drift,5,000 axes,full queue,focus/pause/F6/F7/key/mouse.
+- Windows product metadata1.1.0; native/UI/codec/integration tests updated.
 
-New LATCHI modifications are licensed under Apache-2.0. See LICENSE and the
-root distribution's THIRD-PARTY-NOTICES.txt for dependency terms.
+The separate Win32 launcher under `../launcher/` probes real H.264 encoders for
+OnePlus CN/global variants, separates PC-UHID from phone-direct mirror-only and
+keyboard-only modes, and limits retries to3 after the first run. Device identity
+pins unattended retries to the same phone. A bounded external Windows message
+probe can recover its **owned unresponsive client only**, not kill ADB or a game.
+The verifier-only fault engine is source, never the distributed client binary.
+
+See `../CHANGELOG-1.1.0.md`, `../ONEPLUS-COMPATIBILITY.md` and `../BUILD.md` for
+exact policy, reproduction and limitations. Full modified source, applicable
+LGPL dependency sources/licenses and checksums are supplied in the main package.
+
+No physical phone, Windows/GPU/USB/audio/controller/game test or comparative
+latency measurement was available. Wine's D3D11 creation failed; software and
+OpenGL-fallback paths passed. No all-firmware guarantee, zero latency or claim
+that every freeze/crash is cured. See the sanitized verification summary.

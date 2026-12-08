@@ -1,4 +1,4 @@
-# Build LATCHI Mirror 1.0.0 — Intel/AMD Windows x64 only
+# Build LATCHI Mirror 1.1.0 — Intel/AMD Windows x64 only
 
 This is a genuine modified scrcpy 5.0.1 client plus a native Win32 launcher.
 The Android server and runtime dependency DLLs are unmodified official assets.
@@ -15,6 +15,8 @@ latchi-mirror/
   cross-win64.ini
   prepare_sdk.py
   verify-native.sh
+  verify-windows.py
+  package-release.py
   README-AR.md
   BUILD.md
 ```
@@ -39,8 +41,8 @@ bash build-win64.sh
 The default build cache is `../.cache/latchi-mirror`; override it with the
 `MIRROR_BUILD_CACHE` environment variable if desired. The executable and runtime
 files are staged under `$MIRROR_BUILD_CACHE/package/LATCHI-Mirror-x64` (or the
-default cache). Copy the Arabic guide, notices and licenses from the delivered
-runtime if preparing a new distribution. Building is not release signing.
+default cache). Use `package-release.py` below for a full verified distribution.
+Building is not release signing, and a rebuild does not imply physical testing.
 
 ### Exact ABI and dependency provenance
 
@@ -53,7 +55,7 @@ byte-for-byte, never replaced with ABI-mismatched Debian libraries. `gendef`
 reads PE metadata; it does not execute the DLLs.
 
 The package includes original LGPL source tarballs (FFmpeg, libusb) and dav1d
-source. Original release dependency build scripts remain in
+source (under `third-party/sources/` in this standalone source tree). Original release dependency build scripts remain in
 `scrcpy/app/deps/` and `scrcpy/release/`. To rebuild those DLLs, use those pinned
 sources/scripts and their additional documented build dependencies, rather than
 our minimal header/import-library preparation step. SDL's unmodified zlib-licensed
@@ -94,8 +96,63 @@ filter path. The screen integration test compiles against the same client
 objects (excluding `main`) and exercises YUV upload, fit/crop/stretch input
 mapping, live color changes, fullscreen and quit without ADB.
 
+## Windows/Wine regression and isolated process-fault tests
+
+```
+sudo apt-get install wine64 xvfb
+xvfb-run -a python3 verify-windows.py
+```
+
+This compiles real screen/input test harnesses against the RELEASE client's
+actual objects and the shipped Windows DLLs. Both must use NDEBUG consistently:
+upstream mutex/condition structures have debug-only fields. The standalone
+assert-based policy/codec harnesses can enable assertions independently.
+
+The tests use virtual SDL3 gamepads, not hardware. They include startup-event
+consumption, duplicate/hotplug handling, 5,000 axis events, full queues, release
+barriers, focus/pause/F6/F7, all12 input/renderer CLI combinations, YUV pixels,
+Unicode/spaces paths and actual H.264 recovery. `launcher/tests/fault_fixture.cpp`
+is compiled **only into the verification cache**, in isolated folders, to test
+owned-child crash/hang/retry limits. It must NEVER be shipped as `scrcpy.exe`.
+`verify-windows.py` enforces the expected attempts/fallbacks and device identity.
+
+Reports default to `$MIRROR_BUILD_CACHE/verification/windows-v1.1.0/`. Its Wine
+prefix is dedicated to verification; tests do not touch a user's normal prefix.
+The report has no physical-phone test claim. D3D11 creation fails in this Wine
+setup and the OpenGL fallback is the renderer actually tested.
+
+### Assemble the portable ZIP
+
+After reviewing/committing the matching sanitized source and passing tests:
+
+```
+bash verify-native.sh > "$MIRROR_BUILD_CACHE/native-verification.log" 2>&1
+python3 package-release.py --native-log "$MIRROR_BUILD_CACHE/native-verification.log"
+```
+
+Set `MIRROR_BUILD_CACHE` explicitly for these examples (e.g. to an absolute
+`../.cache/latchi-mirror` path) or replace it with the default path. The package
+script requires a clean source tree, the full passing Wine report, and the
+tracked `release/v1.1.0-verification.json` summary. The optional sanitizer log
+can be supplied with `--safety-sanitizer-log`. It stages in a fresh temporary
+cache folder, checks official runtime integrity and changed application hashes,
+exports only tracked source, includes original dependency tarballs/licenses,
+scans for credential/private paths and generates MANIFEST/SHA256SUMS. Output is
+a **separate** `LATCHI-Mirror-Windows-x64-v1.1.0.zip`; it never replaces1.0.0.
+Git commit in MANIFEST identifies the matching standalone source snapshot.
+Unchanged DLL builds are pinned upstream artifacts, not binaries rebuilt by us.
+
 ## Behavioral changes and limits
 
+- See `CHANGELOG-1.1.0.md` for input safety, capability-based OnePlus capture,
+  F6/F7, connected-frame watchdog and owned-process recovery. Automatic retries
+  are pinned to the connected serial and stop after at most3; no global adb kill.
+- `LATCHI_GAMEPAD_DEADZONE=0..30` (integer/default12) filters PC-forwarded sticks;
+  `LATCHI_AUTO_RECOVER=1` enables the interaction-aware video watchdog. The native
+  launcher sets these from its UI. Direct-phone input is outside this filter.
+- Protected release reports may exceed the former soft queue limit, deliberately
+  prioritizing correctness over dropping key-up. No global reliable-queue bound
+  or blocked transport-send timeout is claimed. Normal exit allows a100ms flush.
 - Native launcher with four explicit quality/load profiles, fullscreen default,
   no visible child console, local config/logs, compatibility modes and serial.
 - Renderer-local floating controls, F8/F9/F10/F11/Escape, GPU modulation when

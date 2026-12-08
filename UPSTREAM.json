@@ -2,7 +2,10 @@
   "upstream": "https://github.com/Genymobile/scrcpy",
   "base_tag": "v5.0.1",
   "base_commit": "a60891aea193d92e7e5c3942700eca63f9d19a5f",
-  "local_client_commit": "5c381c1e0e8e18244c6a29c3b5b232367496ed44",
   "remote_published": false,
-  "launcher_and_wrappers": "Additional full source supplied alongside scrcpy; hashed by package manifest."
+  "launcher_and_wrappers": "Additional full source supplied alongside scrcpy; hashed by package manifest.",
+  "historical_v1_0_0_client_commit": "5c381c1e0e8e18244c6a29c3b5b232367496ed44",
+  "current_product_version": "1.1.0",
+  "current_standalone_source_commit": "Recorded in the delivered MANIFEST.json; avoids a self-referential source commit",
+  "android_server_and_protocol_version": "5.0.1 (unchanged)"
 }

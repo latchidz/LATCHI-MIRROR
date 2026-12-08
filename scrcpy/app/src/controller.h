@@ -1,3 +1,4 @@
+/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 #ifndef SC_CONTROLLER_H
 #define SC_CONTROLLER_H
 
@@ -19,6 +20,8 @@ struct sc_controller {
     sc_thread thread;
     sc_mutex mutex;
     sc_cond msg_cond;
+    sc_cond drain_cond;
+    bool sending;
     bool stopped;
 
     struct sc_control_msg_queue queue;
@@ -72,4 +75,6 @@ void
 sc_controller_resize_display(struct sc_controller *controller,
                              uint16_t width, uint16_t height);
 
+/* LATCHI: wait at most timeout for queued controls, including neutral reports. */
+bool sc_controller_flush(struct sc_controller *controller, sc_tick timeout);
 #endif

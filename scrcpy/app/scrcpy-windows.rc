@@ -1,4 +1,4 @@
-/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
+/* LATCHI Mirror 1.1.0: modified distribution; see LATCHI-CHANGES.md. */
 #include <winuser.h>
 
 0 ICON "data/icon.ico"
@@ -14,7 +14,7 @@ BEGIN
       VALUE "LegalCopyright", "Romain Vimont, Genymobile"
       VALUE "OriginalFilename", "scrcpy.exe"
       VALUE "ProductName", "LATCHI Mirror (scrcpy-based)"
-      VALUE "ProductVersion", "5.0.1"
+      VALUE "ProductVersion", "1.1.0 (scrcpy 5.0.1)"
     END
   END
   BLOCK "VarFileInfo"

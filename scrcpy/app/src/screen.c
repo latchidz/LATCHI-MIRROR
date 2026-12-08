@@ -1,3 +1,4 @@
+/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 /* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
 #include "screen.h"
 
@@ -353,6 +354,10 @@ sc_screen_render(struct sc_screen *screen, bool update_content_rect) {
 
     if (!ok) {
         LOGE("Could not render texture: %s", SDL_GetError());
+        if (!screen->recovery_requested) {
+            screen->recovery_requested = true;
+            sc_push_event(SC_EVENT_MIRROR_RECOVER);
+        }
     }
 
     if (!screen->is_icon_active) {
@@ -366,7 +371,13 @@ end:
         sc_mirror_controls_draw(&screen->mirror, renderer);
     }
     screen->mirror.last_redraw = SDL_GetTicks();
-    sc_sdl_render_present(renderer);
+    if (!SDL_RenderPresent(renderer)) {
+        LOGE("LATCHI: render presentation failed: %s", SDL_GetError());
+        if (!screen->recovery_requested) {
+            screen->recovery_requested = true;
+            sc_push_event(SC_EVENT_MIRROR_RECOVER);
+        }
+    }
 }
 
 static void
@@ -544,6 +555,10 @@ bool
 sc_screen_init(struct sc_screen *screen,
                const struct sc_screen_params *params) {
     memset(&screen->mirror, 0, sizeof(screen->mirror));
+    const char *recovery = getenv("LATCHI_AUTO_RECOVER");
+    sc_mirror_watchdog_init(&screen->watchdog, recovery && !strcmp(recovery, "1"),
+                            SDL_GetTicks());
+    screen->recovery_requested = false;
     screen->controller = params->controller;
 
     screen->resize_pending = false;
@@ -871,6 +886,11 @@ sc_screen_join(struct sc_screen *screen) {
 
 void
 sc_screen_destroy(struct sc_screen *screen) {
+#ifdef CONTINUOUS_RESIZING_WORKAROUND
+    // Do not let SDL's destroy/resize events render into already freed textures.
+    if (screen->video) SDL_RemoveEventWatch(event_watcher, screen);
+#endif
+    sc_input_manager_destroy(&screen->im);
     sc_mirror_controls_destroy(&screen->mirror);
 #ifndef NDEBUG
     assert(!screen->open);
@@ -1022,6 +1042,8 @@ sc_screen_apply_frame(struct sc_screen *screen, bool can_resize) {
     }
 
     sc_screen_render(screen, false);
+    if (!screen->recovery_requested)
+        sc_mirror_watchdog_frame(&screen->watchdog, SDL_GetTicks());
     return true;
 }
 
@@ -1084,6 +1106,7 @@ sc_screen_set_paused(struct sc_screen *screen, bool paused) {
     }
 
     screen->paused = paused;
+    sc_input_manager_set_suspended(&screen->im, paused || screen->mirror.panel);
 }
 
 void
@@ -1210,6 +1233,14 @@ sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
         sc_mirror_controls_layout(&screen->mirror, ws.width, ws.height);
         enum sc_mirror_action action;
         if (sc_mirror_controls_event(&screen->mirror, event, &action)) {
+            sc_input_manager_set_suspended(&screen->im,
+                                           screen->paused || screen->mirror.panel);
+            if (action == SC_MIRROR_ACTION_RELEASE) {
+                sc_input_manager_release_all(&screen->im);
+                LOGI("LATCHI: F6 released PC input; recenter sticks before reuse");
+            } else if (action == SC_MIRROR_ACTION_RECOVER) {
+                sc_screen_request_video_reset(screen, SDL_GetTicks());
+            }
             enum sc_mirror_fit fit = screen->mirror.fit;
             if (screen->render_fit != SC_RENDER_FIT_UNSCALED
                     || fit != SC_MIRROR_FIT) {
@@ -1259,7 +1290,11 @@ sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
         case SC_EVENT_NEW_FRAME: {
             bool ok = sc_screen_update_frame(screen);
             if (!ok) {
-                LOGE("Frame update failed\n");
+                LOGE("Frame update failed");
+                if (!screen->recovery_requested) {
+                    screen->recovery_requested = true;
+                    sc_push_event(SC_EVENT_MIRROR_RECOVER);
+                }
             }
             return;
         }
@@ -1318,6 +1353,14 @@ sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
             return;
     }
 
+    if (event->type == SDL_EVENT_WINDOW_FOCUS_LOST
+            || event->type == SDL_EVENT_WINDOW_MINIMIZED) {
+        // Run before relative-mouse capture consumes FOCUS_LOST.
+        sc_input_manager_handle_event(&screen->im, event);
+        if (sc_screen_is_relative_mode(screen))
+            sc_mouse_capture_handle_event(&screen->mc, event);
+        return;
+    }
     if (sc_screen_is_relative_mode(screen)
             && sc_mouse_capture_handle_event(&screen->mc, event)) {
         // The mouse capture handler consumed the event
@@ -1430,4 +1473,40 @@ sc_screen_convert_window_to_frame_coords(struct sc_screen *screen,
     }
 
     return result;
+}
+
+bool
+sc_screen_request_video_reset(struct sc_screen *screen, uint64_t now) {
+    if (!screen->video || screen->disconnected || screen->watchdog.pending) return false;
+    sc_input_manager_release_all(&screen->im);
+    if (!screen->controller) {
+        if (!screen->recovery_requested) {
+            screen->recovery_requested = true;
+            sc_push_event(SC_EVENT_MIRROR_RECOVER);
+        }
+        return false;
+    }
+    struct sc_control_msg msg = {.type = SC_CONTROL_MSG_TYPE_RESET_VIDEO};
+    if (!sc_controller_push_msg(screen->controller, &msg)) return false;
+    sc_mirror_watchdog_request(&screen->watchdog, now);
+    LOGW("LATCHI: requesting video reset; PC input neutralized");
+    return true;
+}
+
+bool
+sc_screen_poll_recovery(struct sc_screen *screen, uint64_t now) {
+    if (!screen->video || screen->disconnected || screen->recovery_requested)
+        return screen->recovery_requested;
+    bool eligible = !screen->paused && !screen->mirror.panel && screen->im.focused;
+    bool interacting = sc_input_manager_is_interacting(&screen->im, now);
+    enum sc_mirror_recovery_action action =
+        sc_mirror_watchdog_check(&screen->watchdog, now, eligible, interacting);
+    if (action == SC_MIRROR_RECOVERY_RESET) {
+        sc_screen_request_video_reset(screen, now);
+    } else if (action == SC_MIRROR_RECOVERY_RECONNECT) {
+        sc_input_manager_release_all(&screen->im);
+        LOGW("LATCHI: video reset timed out; requesting bounded launcher recovery");
+        return true;
+    }
+    return false;
 }

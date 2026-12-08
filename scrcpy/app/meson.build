@@ -4,6 +4,7 @@ src = [
     'src/mirror_geometry.c',
     'src/mirror_controls.c',
     'src/mirror_latency.c',
+    'src/mirror_safety.c',
     'src/mirror_demo.c',
     'src/mirror_renderer.c',
     'src/adb/adb.c',
@@ -278,6 +279,15 @@ endif
 # do not build tests in release (assertions would not be executed at all)
 if get_option('buildtype') == 'debug'
     tests = [
+        ['test_mirror_safety', [
+            'tests/test_mirror_safety.c',
+            'src/mirror_safety.c',
+            'src/hid/hid_gamepad.c',
+            'src/control_msg.c',
+            'src/util/memory.c',
+            'src/util/str.c',
+            'src/util/strbuf.c',
+        ]],
         ['test_mirror_h264_recovery', [
             'tests/test_mirror_h264_recovery.c',
             'src/mirror_latency.c',

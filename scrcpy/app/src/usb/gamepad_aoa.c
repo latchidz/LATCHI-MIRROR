@@ -1,3 +1,4 @@
+/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 #include "gamepad_aoa.h"
 
 #include <stdbool.h>
@@ -73,6 +74,15 @@ sc_gamepad_processor_process_gamepad_button(struct sc_gamepad_processor *gp,
     }
 }
 
+static void
+sc_gamepad_aoa_reset(struct sc_gamepad_processor *gp, uint32_t id) {
+    struct sc_gamepad_aoa *gamepad = DOWNCAST(gp);
+    struct sc_hid_input input;
+    if (sc_hid_gamepad_generate_reset(&gamepad->hid, &input, id)
+            && !sc_aoa_push_input(gamepad->aoa, &input))
+        LOGW("Could not push AOA gamepad neutral report");
+}
+
 void
 sc_gamepad_aoa_init(struct sc_gamepad_aoa *gamepad, struct sc_aoa *aoa) {
     gamepad->aoa = aoa;
@@ -80,6 +90,7 @@ sc_gamepad_aoa_init(struct sc_gamepad_aoa *gamepad, struct sc_aoa *aoa) {
     sc_hid_gamepad_init(&gamepad->hid);
 
     static const struct sc_gamepad_processor_ops ops = {
+        .process_gamepad_reset = sc_gamepad_aoa_reset,
         .process_gamepad_added = sc_gamepad_processor_process_gamepad_added,
         .process_gamepad_removed = sc_gamepad_processor_process_gamepad_removed,
         .process_gamepad_axis = sc_gamepad_processor_process_gamepad_axis,

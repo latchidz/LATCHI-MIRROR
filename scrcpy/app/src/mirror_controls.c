@@ -1,3 +1,4 @@
+/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 /* LATCHI Mirror modifications, Apache-2.0.
  * A small renderer-local HUD: no WebView, per-frame CPU filter or pixel readback.
  */
@@ -98,11 +99,15 @@ sc_mirror_controls_event(struct sc_mirror_controls *c, const SDL_Event *e,
     *action = SC_MIRROR_ACTION_NONE;
     if (e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP) {
         SDL_Keycode k = e->key.key;
-        bool reserved = k == SDLK_F8 || k == SDLK_F9 || k == SDLK_F10
+        bool reserved = k == SDLK_F6 || k == SDLK_F7 || k == SDLK_F8 || k == SDLK_F9 || k == SDLK_F10
                      || k == SDLK_F11 || k == SDLK_ESCAPE;
         if (e->type == SDL_EVENT_KEY_UP) return reserved;
         if (e->key.repeat) return reserved;
-        if (k == SDLK_F8) {
+        if (k == SDLK_F6) {
+            *action = SC_MIRROR_ACTION_RELEASE;
+        } else if (k == SDLK_F7) {
+            *action = SC_MIRROR_ACTION_RECOVER;
+        } else if (k == SDLK_F8) {
             c->visible = true;
             c->panel = !c->panel;
         } else if (k == SDLK_F9) {
@@ -306,7 +311,7 @@ sc_mirror_controls_draw(struct sc_mirror_controls *c, SDL_Renderer *r) {
         button(r, x + 12, y + 414, "FULLSCREEN", false);
         button(r, x + 124, y + 414, "RESET", false);
         button(r, x + 236, y + 414, "CLOSE APP", false);
-        text(r, x + 16, y + 456, "F9 SIZE  F10 HIDE  F11 FULLSCREEN", 128, 165, 178);
+        text(r, x + 16, y + 456, "F6 STOP INPUT  F7 RECOVER VIDEO", 128, 165, 178);
     }
     SDL_SetRenderDrawBlendMode(r, blend);
     SDL_SetRenderScale(r, oldx, oldy);

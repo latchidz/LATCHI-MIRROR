@@ -1,3 +1,4 @@
+/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 #include "hid_gamepad.h"
 
 #include <assert.h>
@@ -240,6 +241,8 @@ sc_hid_gamepad_generate_open(struct sc_hid_gamepad *hid,
                              struct sc_hid_open *hid_open,
                              uint32_t gamepad_id) {
     assert(gamepad_id != SC_GAMEPAD_ID_INVALID);
+    // LATCHI: a repeated SDL3 add must not allocate a second virtual device.
+    if (sc_hid_gamepad_slot_find(hid, gamepad_id) != -1) return false;
     ssize_t slot_idx = sc_hid_gamepad_slot_find(hid, SC_GAMEPAD_ID_INVALID);
     if (slot_idx == -1) {
         LOGW("No gamepad slot available for new gamepad %" PRIu32, gamepad_id);
@@ -450,5 +453,17 @@ sc_hid_gamepad_generate_input_from_axis(struct sc_hid_gamepad *hid,
     uint16_t hid_id = sc_hid_gamepad_slot_get_id(slot_idx);
     sc_hid_gamepad_event_from_slot(hid_id, slot, hid_input);
 
+    return true;
+}
+
+/* Emit a single COMPLETE neutral report; not six partial axis updates. */
+bool
+sc_hid_gamepad_generate_reset(struct sc_hid_gamepad *hid,
+                              struct sc_hid_input *input, uint32_t gamepad_id) {
+    ssize_t idx = sc_hid_gamepad_slot_find(hid, gamepad_id);
+    if (idx < 0) return false;
+    sc_hid_gamepad_slot_init(&hid->slots[idx], gamepad_id);
+    sc_hid_gamepad_event_from_slot(sc_hid_gamepad_slot_get_id(idx),
+                                  &hid->slots[idx], input);
     return true;
 }

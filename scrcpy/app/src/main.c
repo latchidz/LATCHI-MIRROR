@@ -1,4 +1,5 @@
-/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
+/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
+/* LATCHI Mirror 1.1.0: modified distribution; see LATCHI-CHANGES.md. */
 #include "common.h"
 
 #include <stdbool.h>
@@ -40,7 +41,7 @@ main_scrcpy(int argc, char *argv[]) {
                     || !strcmp(argv[1], "--mirror-self-test"))) {
         return sc_mirror_demo(argc, argv);
     }
-    printf("LATCHI Mirror 1.0.0 x64 / modified scrcpy client\n");
+    printf("LATCHI Mirror 1.1.0 x64 / modified scrcpy client\n");
     printf("scrcpy " SCRCPY_VERSION
            " <https://github.com/Genymobile/scrcpy>\n");
 

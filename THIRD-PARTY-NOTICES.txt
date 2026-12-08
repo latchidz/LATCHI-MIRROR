@@ -1,4 +1,4 @@
-LATCHI Mirror 1.0.0 / Windows x64
+LATCHI Mirror 1.1.0 / Windows x64
 
 This is an independent modified distribution of scrcpy 5.0.1 (Apache-2.0).
 Original source: https://github.com/Genymobile/scrcpy
@@ -9,7 +9,7 @@ Runtime DLLs and Android server are byte-identical to the verified official
 scrcpy-win64-v5.0.1 assets. Only the PC client is modified; the launcher is new.
 
 FFmpeg 9.0.2: LGPL 2.1 or later, confirmed by the actual shipped avcodec DLL.
-  Full original source: _source/third-party/ffmpeg-9.0.2.tar.xz
+  Full original source: _source/latchi-mirror/third-party/sources/ffmpeg-9.0.2.tar.xz
   Actual configuration and license: licenses/FFmpeg-*
   Upstream matching build scripts: _source/latchi-mirror/scrcpy/app/deps/
   The DLLs remain dynamically linked and replaceable with ABI-compatible builds.

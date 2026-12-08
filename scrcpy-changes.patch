@@ -1,60 +1,81 @@
 diff --git a/LATCHI-CHANGES.md b/LATCHI-CHANGES.md
 new file mode 100644
-index 0000000..f7faae6
+index 00000000..a277a08e
 --- /dev/null
 +++ b/LATCHI-CHANGES.md
-@@ -0,0 +1,34 @@
-+# LATCHI Mirror 1.0.0 modification notice
+@@ -0,0 +1,54 @@
++# LATCHI Mirror 1.1.0 modification notice
 +
-+This is an independent modified distribution, **not an official Genymobile
-+release**. Original upstream copyright/license notices are retained.
++Independent modified distribution, **not an official or endorsed Genymobile,
++OnePlus or Qualcomm release**. Original copyright and license notices remain.
++New LATCHI modifications are Apache-2.0.
 +
 +Base: Genymobile/scrcpy `v5.0.1`, commit
 +`a60891aea193d92e7e5c3942700eca63f9d19a5f` (Apache-2.0).
++Android server and protocol version5.0.1 are **unchanged**. Do not change the
++Meson protocol version simply to match the LATCHI Windows product version.
 +
-+Modified client files are marked and supplied in full. New `mirror_*` modules
-+implement renderer-local floating controls, saved brightness/RGB preferences,
-+fit/fill/stretch geometry, safe H.264 IDR catch-up, renderer creation fallback,
-+and an explicitly offline UI diagnostic. Integration changes affect the screen,
-+decoder, CLI crop mode, Windows metadata and build/test lists. Software decode
-+threading is slice-only with a conservative worker cap. The server/protocol
-+version and Android source are unchanged. The external native Win32 launcher
-+and reproducible cross-build scripts are under `../launcher` and the parent
-+source directory in the delivered package.
++## Retained from1.0.0
 +
-+Original scrcpy already provides low-delay decoding, optional hardware decoding
-+and a latest-frame display buffer. These are retained upstream features, not
-+new inventions or performance measurements of this distribution.
++Renderer-local floating controls and saved RGB/brightness preferences;
++fit/centered-fill-crop/stretch geometry; hidden HUD; F8/F9/F10/F11/Escape;
++software-decoder slice-only threading capped at4 workers; renderer-creation
++fallback; explicit offline demo and pixel diagnostic. H.264 catch-up requires
++an actual IDR and keyframe flag,8 pending packets and no pending geometry/session
++marker; the decoder thread flushes itself. No arbitrary reference-frame dropping
++or audio catch-up. Upstream already provides low-delay/hardware decoding and
++latest-frame display; these are not inventions of this distribution.
 +
-+No arbitrary reference-frame dropping: catch-up requires an actual H.264 IDR,
-+a keyframe flag, at least8 pending packets and no queued geometry/session marker.
-+The decoder-thread flush is tested against actual synthetic H.264 streams.
-+This does not impose a hard queue bound, guarantee zero latency, or establish
-+that this distribution is universally faster than stock scrcpy.
++## Added/fixed in1.1.0
 +
-+Main package includes full modified source, LGPL dependency source tarballs,
-+licenses and explicit verification limitations. No physical phone, Windows
-+hardware, USB capture/audio or actual latency measurement was available.
++- `mirror_safety.[ch]`: scaled deadzones, safe full-report coalescing with
++  button/hat/lifecycle/neutral barriers, and interaction-aware video watchdog.
++- `input_manager`, HID/UHID/AOA and gamepad processor: idempotent device ownership,
++  direct post-connection startup sync, duplicate-ID protection, unchanged-report
++  suppression, explicit neutral/release and recenter/release-before-rearm.
++- Controller/message path preserves HID and key/touch transition reports beyond
++  the old soft limit; normal exit permits a bounded100ms flush. This is not a
++  hard protected-event queue cap or transport-send timeout.
++- Screen/event loop: F6 release,F7 existing RESET_VIDEO, focus/settings/pause
++  safety, stalled-video timeout, decode/upload/present failures requesting bounded
++  recovery with exit75. Remove event watcher before destroying render resources.
++- Source-based actual-input regression tests, including startup-event consumption,
++  duplicate/hotplug cases, drift,5,000 axes,full queue,focus/pause/F6/F7/key/mouse.
++- Windows product metadata1.1.0; native/UI/codec/integration tests updated.
 +
-+New LATCHI modifications are licensed under Apache-2.0. See LICENSE and the
-+root distribution's THIRD-PARTY-NOTICES.txt for dependency terms.
++The separate Win32 launcher under `../launcher/` probes real H.264 encoders for
++OnePlus CN/global variants, separates PC-UHID from phone-direct mirror-only and
++keyboard-only modes, and limits retries to3 after the first run. Device identity
++pins unattended retries to the same phone. A bounded external Windows message
++probe can recover its **owned unresponsive client only**, not kill ADB or a game.
++The verifier-only fault engine is source, never the distributed client binary.
++
++See `../CHANGELOG-1.1.0.md`, `../ONEPLUS-COMPATIBILITY.md` and `../BUILD.md` for
++exact policy, reproduction and limitations. Full modified source, applicable
++LGPL dependency sources/licenses and checksums are supplied in the main package.
++
++No physical phone, Windows/GPU/USB/audio/controller/game test or comparative
++latency measurement was available. Wine's D3D11 creation failed; software and
++OpenGL-fallback paths passed. No all-firmware guarantee, zero latency or claim
++that every freeze/crash is cured. See the sanitized verification summary.
 diff --git a/app/meson.build b/app/meson.build
-index 1c2021a..3595083 100644
+index 1c2021a8..e8b28ed2 100644
 --- a/app/meson.build
 +++ b/app/meson.build
-@@ -1,5 +1,11 @@
+@@ -1,5 +1,12 @@
 +# LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md.
  src = [
      'src/main.c',
 +    'src/mirror_geometry.c',
 +    'src/mirror_controls.c',
 +    'src/mirror_latency.c',
++    'src/mirror_safety.c',
 +    'src/mirror_demo.c',
 +    'src/mirror_renderer.c',
      'src/adb/adb.c',
      'src/adb/adb_device.c',
      'src/adb/adb_parser.c',
-@@ -150,6 +156,9 @@ dependencies = [
+@@ -150,6 +157,9 @@ dependencies = [
      dependency('sdl3', version: '>= 3.2.0', static: static),
  ]
  
@@ -64,10 +85,19 @@ index 1c2021a..3595083 100644
  if v4l2_support
      dependencies += dependency('libavdevice', static: static)
  endif
-@@ -269,6 +278,20 @@ endif
+@@ -269,6 +279,29 @@ endif
  # do not build tests in release (assertions would not be executed at all)
  if get_option('buildtype') == 'debug'
      tests = [
++        ['test_mirror_safety', [
++            'tests/test_mirror_safety.c',
++            'src/mirror_safety.c',
++            'src/hid/hid_gamepad.c',
++            'src/control_msg.c',
++            'src/util/memory.c',
++            'src/util/str.c',
++            'src/util/strbuf.c',
++        ]],
 +        ['test_mirror_h264_recovery', [
 +            'tests/test_mirror_h264_recovery.c',
 +            'src/mirror_latency.c',
@@ -86,15 +116,15 @@ index 1c2021a..3595083 100644
              'tests/test_adb_parser.c',
              'src/adb/adb_device.c',
 diff --git a/app/scrcpy-windows.rc b/app/scrcpy-windows.rc
-index a7a5c87..46a1c19 100644
+index a7a5c87e..23f8aeb6 100644
 --- a/app/scrcpy-windows.rc
 +++ b/app/scrcpy-windows.rc
 @@ -1,3 +1,4 @@
-+/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
++/* LATCHI Mirror 1.1.0: modified distribution; see LATCHI-CHANGES.md. */
  #include <winuser.h>
  
  0 ICON "data/icon.ico"
-@@ -8,11 +9,11 @@ BEGIN
+@@ -8,12 +9,12 @@ BEGIN
    BEGIN
      BLOCK "040904E4"
      BEGIN
@@ -104,12 +134,14 @@ index a7a5c87..46a1c19 100644
        VALUE "LegalCopyright", "Romain Vimont, Genymobile"
        VALUE "OriginalFilename", "scrcpy.exe"
 -      VALUE "ProductName", "scrcpy"
+-      VALUE "ProductVersion", "5.0.1"
 +      VALUE "ProductName", "LATCHI Mirror (scrcpy-based)"
-       VALUE "ProductVersion", "5.0.1"
++      VALUE "ProductVersion", "1.1.0 (scrcpy 5.0.1)"
      END
    END
+   BLOCK "VarFileInfo"
 diff --git a/app/src/cli.c b/app/src/cli.c
-index c751ec8..e8f3e00 100644
+index c751ec86..e8f3e000 100644
 --- a/app/src/cli.c
 +++ b/app/src/cli.c
 @@ -1,3 +1,4 @@
@@ -154,8 +186,166 @@ index c751ec8..e8f3e00 100644
           "unscaled)", optarg);
      return false;
  }
+diff --git a/app/src/control_msg.c b/app/src/control_msg.c
+index b75b6e75..ab8551d4 100644
+--- a/app/src/control_msg.c
++++ b/app/src/control_msg.c
+@@ -1,3 +1,4 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
+ #include "control_msg.h"
+ 
+ #include <assert.h>
+@@ -361,8 +362,23 @@ sc_control_msg_is_droppable(const struct sc_control_msg *msg) {
+     // UHID_INPUT messages for this device to be invalid.
+     // Cannot drop UHID_DESTROY messages either, because a further UHID_CREATE
+     // with the same id may fail.
+-    return msg->type != SC_CONTROL_MSG_TYPE_UHID_CREATE
+-        && msg->type != SC_CONTROL_MSG_TYPE_UHID_DESTROY;
++    switch (msg->type) {
++        case SC_CONTROL_MSG_TYPE_UHID_CREATE:
++        case SC_CONTROL_MSG_TYPE_UHID_DESTROY:
++        case SC_CONTROL_MSG_TYPE_UHID_INPUT:
++        case SC_CONTROL_MSG_TYPE_RESET_VIDEO:
++            return false; // HID reports include releases; never discard them
++        case SC_CONTROL_MSG_TYPE_INJECT_KEYCODE:
++            return msg->inject_keycode.action == AKEY_EVENT_ACTION_DOWN
++                && msg->inject_keycode.repeat; // only OS auto-repeat may drop
++        case SC_CONTROL_MSG_TYPE_INJECT_TOUCH_EVENT:
++            return msg->inject_touch_event.action == AMOTION_EVENT_ACTION_MOVE
++                || msg->inject_touch_event.action == AMOTION_EVENT_ACTION_HOVER_MOVE;
++        case SC_CONTROL_MSG_TYPE_BACK_OR_SCREEN_ON:
++            return false;
++        default:
++            return true;
++    }
+ }
+ 
+ void
+diff --git a/app/src/controller.c b/app/src/controller.c
+index 19e2acb8..bdec14f4 100644
+--- a/app/src/controller.c
++++ b/app/src/controller.c
+@@ -1,8 +1,10 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
+ #include "controller.h"
+ 
+ #include <assert.h>
+ 
+ #include "util/log.h"
++#include "mirror_safety.h"
+ 
+ // Drop droppable events above this limit
+ #define SC_CONTROL_MSG_QUEUE_LIMIT 60
+@@ -56,6 +58,14 @@ sc_controller_init(struct sc_controller *controller, sc_socket control_socket,
+         return false;
+     }
+ 
++    if (!sc_cond_init(&controller->drain_cond)) {
++        sc_cond_destroy(&controller->msg_cond);
++        sc_mutex_destroy(&controller->mutex);
++        sc_receiver_destroy(&controller->receiver);
++        sc_vecdeque_destroy(&controller->queue);
++        return false;
++    }
++    controller->sending = false;
+     controller->control_socket = control_socket;
+     controller->stopped = false;
+ 
+@@ -79,6 +89,7 @@ sc_controller_configure(struct sc_controller *controller,
+ 
+ void
+ sc_controller_destroy(struct sc_controller *controller) {
++    sc_cond_destroy(&controller->drain_cond);
+     sc_cond_destroy(&controller->msg_cond);
+     sc_mutex_destroy(&controller->mutex);
+ 
+@@ -101,6 +112,14 @@ sc_controller_push_msg(struct sc_controller *controller,
+     bool pushed = false;
+ 
+     sc_mutex_lock(&controller->mutex);
++    if (controller->stopped) {
++        sc_mutex_unlock(&controller->mutex);
++        return false;
++    }
++    if (sc_mirror_coalesce_gamepad(&controller->queue, msg)) {
++        sc_mutex_unlock(&controller->mutex);
++        return true;
++    }
+     size_t size = sc_vecdeque_size(&controller->queue);
+     if (size < SC_CONTROL_MSG_QUEUE_LIMIT) {
+         bool was_empty = sc_vecdeque_is_empty(&controller->queue);
+@@ -193,6 +212,7 @@ run_controller(void *data) {
+         } else {
+             msg = sc_vecdeque_pop(&controller->queue);
+         }
++        controller->sending = true;
+         sc_mutex_unlock(&controller->mutex);
+ 
+         if (sc_get_log_level() <= SC_LOG_LEVEL_VERBOSE) {
+@@ -202,6 +222,11 @@ run_controller(void *data) {
+         bool eos;
+         bool ok = process_msg(controller, &msg, &eos);
+         sc_control_msg_destroy(&msg);
++        sc_mutex_lock(&controller->mutex);
++        controller->sending = false;
++        if (!ok) controller->stopped = true;
++        sc_cond_broadcast(&controller->drain_cond);
++        sc_mutex_unlock(&controller->mutex);
+         if (!ok) {
+             if (eos) {
+                 LOGD("Controller stopped (socket closed)");
+@@ -241,6 +266,7 @@ sc_controller_stop(struct sc_controller *controller) {
+     sc_mutex_lock(&controller->mutex);
+     controller->stopped = true;
+     sc_cond_signal(&controller->msg_cond);
++    sc_cond_broadcast(&controller->drain_cond);
+     sc_mutex_unlock(&controller->mutex);
+ }
+ 
+@@ -249,3 +275,16 @@ sc_controller_join(struct sc_controller *controller) {
+     sc_thread_join(&controller->thread, NULL);
+     sc_receiver_join(&controller->receiver);
+ }
++
++bool
++sc_controller_flush(struct sc_controller *controller, sc_tick timeout) {
++    sc_tick deadline = sc_tick_now() + timeout;
++    sc_mutex_lock(&controller->mutex);
++    while (!controller->stopped && (controller->sending
++            || !sc_vecdeque_is_empty(&controller->queue))) {
++        if (!sc_cond_timedwait(&controller->drain_cond, &controller->mutex, deadline)) break;
++    }
++    bool drained = !controller->sending && sc_vecdeque_is_empty(&controller->queue);
++    sc_mutex_unlock(&controller->mutex);
++    return drained;
++}
+diff --git a/app/src/controller.h b/app/src/controller.h
+index 88888256..b093e3e3 100644
+--- a/app/src/controller.h
++++ b/app/src/controller.h
+@@ -1,3 +1,4 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
+ #ifndef SC_CONTROLLER_H
+ #define SC_CONTROLLER_H
+ 
+@@ -19,6 +20,8 @@ struct sc_controller {
+     sc_thread thread;
+     sc_mutex mutex;
+     sc_cond msg_cond;
++    sc_cond drain_cond;
++    bool sending;
+     bool stopped;
+ 
+     struct sc_control_msg_queue queue;
+@@ -72,4 +75,6 @@ void
+ sc_controller_resize_display(struct sc_controller *controller,
+                              uint16_t width, uint16_t height);
+ 
++/* LATCHI: wait at most timeout for queued controls, including neutral reports. */
++bool sc_controller_flush(struct sc_controller *controller, sc_tick timeout);
+ #endif
 diff --git a/app/src/decoder.c b/app/src/decoder.c
-index f0ba7ac..ff974a9 100644
+index f0ba7aca..ff974a96 100644
 --- a/app/src/decoder.c
 +++ b/app/src/decoder.c
 @@ -1,3 +1,4 @@
@@ -237,7 +427,7 @@ index f0ba7ac..ff974a9 100644
      sc_vecdeque_init(&decoder->queue);
      decoder->stopped = false;
 diff --git a/app/src/decoder.h b/app/src/decoder.h
-index 7d19908..f6e4b9b 100644
+index 7d199086..f6e4b9b1 100644
 --- a/app/src/decoder.h
 +++ b/app/src/decoder.h
 @@ -1,3 +1,4 @@
@@ -261,12 +451,521 @@ index 7d19908..f6e4b9b 100644
  
      struct sc_hwdec *hwdec; // optional, only for video
  
+diff --git a/app/src/events.h b/app/src/events.h
+index 9f42e29f..664372b1 100644
+--- a/app/src/events.h
++++ b/app/src/events.h
+@@ -1,3 +1,4 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
+ #ifndef SC_EVENTS_H
+ #define SC_EVENTS_H
+ 
+@@ -22,6 +23,7 @@ enum {
+     SC_EVENT_AOA_OPEN_ERROR,
+     SC_EVENT_DISCONNECTED_ICON_LOADED,
+     SC_EVENT_DISCONNECTED_TIMEOUT,
++    SC_EVENT_MIRROR_RECOVER,
+ };
+ 
+ bool
+diff --git a/app/src/hid/hid_gamepad.c b/app/src/hid/hid_gamepad.c
+index 842eae9e..39cd7e77 100644
+--- a/app/src/hid/hid_gamepad.c
++++ b/app/src/hid/hid_gamepad.c
+@@ -1,3 +1,4 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
+ #include "hid_gamepad.h"
+ 
+ #include <assert.h>
+@@ -240,6 +241,8 @@ sc_hid_gamepad_generate_open(struct sc_hid_gamepad *hid,
+                              struct sc_hid_open *hid_open,
+                              uint32_t gamepad_id) {
+     assert(gamepad_id != SC_GAMEPAD_ID_INVALID);
++    // LATCHI: a repeated SDL3 add must not allocate a second virtual device.
++    if (sc_hid_gamepad_slot_find(hid, gamepad_id) != -1) return false;
+     ssize_t slot_idx = sc_hid_gamepad_slot_find(hid, SC_GAMEPAD_ID_INVALID);
+     if (slot_idx == -1) {
+         LOGW("No gamepad slot available for new gamepad %" PRIu32, gamepad_id);
+@@ -452,3 +455,15 @@ sc_hid_gamepad_generate_input_from_axis(struct sc_hid_gamepad *hid,
+ 
+     return true;
+ }
++
++/* Emit a single COMPLETE neutral report; not six partial axis updates. */
++bool
++sc_hid_gamepad_generate_reset(struct sc_hid_gamepad *hid,
++                              struct sc_hid_input *input, uint32_t gamepad_id) {
++    ssize_t idx = sc_hid_gamepad_slot_find(hid, gamepad_id);
++    if (idx < 0) return false;
++    sc_hid_gamepad_slot_init(&hid->slots[idx], gamepad_id);
++    sc_hid_gamepad_event_from_slot(sc_hid_gamepad_slot_get_id(idx),
++                                  &hid->slots[idx], input);
++    return true;
++}
+diff --git a/app/src/hid/hid_gamepad.h b/app/src/hid/hid_gamepad.h
+index 8d939ac7..4607c6c9 100644
+--- a/app/src/hid/hid_gamepad.h
++++ b/app/src/hid/hid_gamepad.h
+@@ -1,3 +1,4 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
+ #ifndef SC_HID_GAMEPAD_H
+ #define SC_HID_GAMEPAD_H
+ 
+@@ -51,4 +52,8 @@ sc_hid_gamepad_generate_input_from_axis(struct sc_hid_gamepad *hid,
+                                         struct sc_hid_input *hid_input,
+                                 const struct sc_gamepad_axis_event *event);
+ 
++/* LATCHI: all sticks centred, triggers/buttons/hat released. */
++bool sc_hid_gamepad_generate_reset(struct sc_hid_gamepad *hid,
++                                   struct sc_hid_input *input,
++                                   uint32_t gamepad_id);
+ #endif
+diff --git a/app/src/input_manager.c b/app/src/input_manager.c
+index af6ef906..2eacaa13 100644
+--- a/app/src/input_manager.c
++++ b/app/src/input_manager.c
+@@ -1,3 +1,4 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
+ #include "input_manager.h"
+ 
+ #include <assert.h>
+@@ -10,6 +11,7 @@
+ #include "events.h"
+ #include "input_events.h"
+ #include "screen.h"
++#include "mirror_safety.h"
+ #include "shortcut_mod.h"
+ #include "util/log.h"
+ #include "util/sdl.h"
+@@ -49,6 +51,14 @@ sc_input_manager_init(struct sc_input_manager *im,
+     im->next_sequence = 1; // 0 is reserved for SC_SEQUENCE_INVALID
+ 
+     im->disconnected = false;
++    im->focused = true;
++    im->suspended = false;
++    im->deadzone = sc_mirror_deadzone_from_env();
++    im->last_interaction = 0;
++    memset(im->gamepads, 0, sizeof(im->gamepads));
++    memset(im->key_held, 0, sizeof(im->key_held));
++    memset(&im->last_mouse_click, 0, sizeof(im->last_mouse_click));
++    memset(im->touches, 0, sizeof(im->touches));
+ }
+ 
+ static void
+@@ -352,7 +362,7 @@ apply_orientation_transform(struct sc_input_manager *im,
+ static void
+ sc_input_manager_process_text_input(struct sc_input_manager *im,
+                                     const SDL_TextInputEvent *event) {
+-    if (im->camera || !im->kp || im->screen->paused || im->disconnected) {
++    if (im->camera || !im->kp || im->screen->paused || im->suspended || !im->focused || im->disconnected) {
+         return;
+     }
+ 
+@@ -418,7 +428,7 @@ sc_input_manager_process_key(struct sc_input_manager *im,
+ 
+     // controller is NULL if --no-control is requested
+     bool control = im->controller;
+-    bool paused = im->screen->paused;
++    bool paused = im->screen->paused || im->suspended || !im->focused;
+     bool video = im->screen->video;
+     bool disconnected = im->disconnected;
+ 
+@@ -724,6 +734,11 @@ sc_input_manager_process_key(struct sc_input_manager *im,
+ 
+     assert(im->kp->ops->process_key);
+     im->kp->ops->process_key(im->kp, &evt, ack_to_wait);
++    if ((unsigned) event->scancode < SDL_SCANCODE_COUNT) {
++        im->key_held[event->scancode] = evt.action == SC_ACTION_DOWN;
++        im->held_keys[event->scancode] = evt;
++    }
++    im->last_interaction = SDL_GetTicks();
+ }
+ 
+ static struct sc_position
+@@ -746,7 +761,7 @@ sc_input_manager_get_position(struct sc_input_manager *im, int32_t x,
+ static void
+ sc_input_manager_process_mouse_motion(struct sc_input_manager *im,
+                                       const SDL_MouseMotionEvent *event) {
+-    if (im->camera || !im->mp || im->screen->paused || im->disconnected) {
++    if (im->camera || !im->mp || im->screen->paused || im->suspended || !im->focused || im->disconnected) {
+         return;
+     }
+ 
+@@ -766,6 +781,9 @@ sc_input_manager_process_mouse_motion(struct sc_input_manager *im,
+ 
+     assert(im->mp->ops->process_mouse_motion);
+     im->mp->ops->process_mouse_motion(im->mp, &evt);
++    im->last_mouse_click.position = evt.position;
++    if (im->mouse_buttons_state || im->mp->relative_mode)
++        im->last_interaction = SDL_GetTicks();
+ 
+     // vfinger must never be used in relative mode
+     assert(!im->mp->relative_mode || !im->vfinger_down);
+@@ -785,7 +803,7 @@ sc_input_manager_process_mouse_motion(struct sc_input_manager *im,
+ static void
+ sc_input_manager_process_touch(struct sc_input_manager *im,
+                                const SDL_TouchFingerEvent *event) {
+-    if (im->camera || !im->mp || im->screen->paused || im->disconnected) {
++    if (im->camera || !im->mp || im->screen->paused || im->suspended || !im->focused || im->disconnected) {
+         return;
+     }
+ 
+@@ -812,6 +830,15 @@ sc_input_manager_process_touch(struct sc_input_manager *im,
+     };
+ 
+     im->mp->ops->process_touch(im->mp, &evt);
++    for (size_t i = 0; i < ARRAY_LEN(im->touches); ++i) {
++        if ((im->touches[i].active && im->touches[i].event.pointer_id == evt.pointer_id)
++                || (!im->touches[i].active && evt.action == SC_TOUCH_ACTION_DOWN)) {
++            im->touches[i].event = evt;
++            im->touches[i].active = evt.action != SC_TOUCH_ACTION_UP;
++            break;
++        }
++    }
++    im->last_interaction = SDL_GetTicks();
+ }
+ 
+ static enum sc_mouse_binding
+@@ -849,7 +876,7 @@ sc_input_manager_process_mouse_button(struct sc_input_manager *im,
+     }
+ 
+     bool control = im->controller;
+-    bool paused = im->screen->paused;
++    bool paused = im->screen->paused || im->suspended || !im->focused;
+     bool down = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+ 
+     enum sc_mouse_button button = sc_mouse_button_from_sdl(event->button);
+@@ -952,6 +979,8 @@ sc_input_manager_process_mouse_button(struct sc_input_manager *im,
+ 
+     assert(im->mp->ops->process_mouse_click);
+     im->mp->ops->process_mouse_click(im->mp, &evt);
++    im->last_mouse_click = evt;
++    im->last_interaction = SDL_GetTicks();
+ 
+     if (im->mp->relative_mode) {
+         assert(!im->vfinger_down); // vfinger must not be used in relative mode
+@@ -1009,7 +1038,7 @@ sc_input_manager_process_mouse_button(struct sc_input_manager *im,
+ static void
+ sc_input_manager_process_mouse_wheel(struct sc_input_manager *im,
+                                      const SDL_MouseWheelEvent *event) {
+-    if (im->camera || !im->kp || im->screen->paused || im->disconnected) {
++    if (im->camera || !im->kp || im->screen->paused || im->suspended || !im->focused || im->disconnected) {
+         return;
+     }
+ 
+@@ -1034,91 +1063,181 @@ sc_input_manager_process_mouse_wheel(struct sc_input_manager *im,
+     im->mp->ops->process_mouse_scroll(im->mp, &evt);
+ }
+ 
++static int
++find_gamepad(struct sc_input_manager *im, uint32_t id) {
++    for (unsigned i = 0; i < SC_MAX_GAMEPADS; ++i)
++        if (im->gamepads[i].id == id) return (int) i;
++    return -1;
++}
++
+ static void
+ sc_input_manager_process_gamepad_device(struct sc_input_manager *im,
+-                                       const SDL_GamepadDeviceEvent *event) {
+-    // Handle device added or removed even if paused
+-
+-    if (im->camera || !im->gp || im->disconnected) {
+-        return;
+-    }
+-
++                                        const SDL_GamepadDeviceEvent *event) {
++    if (im->camera || !im->gp || im->disconnected) return;
++    int idx = find_gamepad(im, event->which);
+     if (event->type == SDL_EVENT_GAMEPAD_ADDED) {
+-        SDL_Gamepad *sdl_gamepad = SDL_OpenGamepad(event->which);
+-        if (!sdl_gamepad) {
+-            LOGW("Could not open gamepad: %s", SDL_GetError());
+-            return;
+-        }
+-
+-        SDL_Joystick *joystick = SDL_GetGamepadJoystick(sdl_gamepad);
+-        if (!joystick) {
+-            LOGW("Could not get gamepad joystick: %s", SDL_GetError());
+-            SDL_CloseGamepad(sdl_gamepad);
+-            return;
+-        }
+-
+-        struct sc_gamepad_device_event evt = {
+-            .gamepad_id = SDL_GetJoystickID(joystick),
+-        };
++        if (idx >= 0) return; // SDL3 startup/hotplug duplicate, already owned
++        idx = find_gamepad(im, 0);
++        if (idx < 0) { LOGW("LATCHI: gamepad limit reached"); return; }
++        SDL_Gamepad *handle = SDL_OpenGamepad(event->which);
++        if (!handle) { LOGW("Could not open gamepad: %s", SDL_GetError()); return; }
++        memset(&im->gamepads[idx], 0, sizeof(im->gamepads[idx]));
++        im->gamepads[idx].handle = handle;
++        im->gamepads[idx].id = event->which;
++        struct sc_gamepad_device_event evt = {.gamepad_id = event->which};
+         im->gp->ops->process_gamepad_added(im->gp, &evt);
+-    } else if (event->type == SDL_EVENT_GAMEPAD_REMOVED) {
+-        SDL_JoystickID id = event->which;
+-
+-        SDL_Gamepad *sdl_gamepad = SDL_GetGamepadFromID(id);
+-        if (sdl_gamepad) {
+-            SDL_CloseGamepad(sdl_gamepad);
+-        } else {
+-            LOGW("Unknown gamepad device removed");
+-        }
+-
+-        struct sc_gamepad_device_event evt = {
+-            .gamepad_id = id,
+-        };
++    } else if (event->type == SDL_EVENT_GAMEPAD_REMOVED && idx >= 0) {
++        if (im->gp->ops->process_gamepad_reset)
++            im->gp->ops->process_gamepad_reset(im->gp, event->which);
++        struct sc_gamepad_device_event evt = {.gamepad_id = event->which};
+         im->gp->ops->process_gamepad_removed(im->gp, &evt);
+-    } else {
+-        // Nothing to do
+-        return;
++        SDL_CloseGamepad(im->gamepads[idx].handle);
++        memset(&im->gamepads[idx], 0, sizeof(im->gamepads[idx]));
+     }
+ }
+ 
++void
++sc_input_manager_sync_gamepads(struct sc_input_manager *im) {
++    if (!im->gp || im->camera || im->disconnected) return;
++    int count = 0;
++    SDL_JoystickID *ids = SDL_GetGamepads(&count);
++    if (!ids) { LOGW("Could not list connected gamepads: %s", SDL_GetError()); return; }
++    for (int i = 0; i < count; ++i) {
++        SDL_GamepadDeviceEvent event = {0};
++        event.type = SDL_EVENT_GAMEPAD_ADDED;
++        event.which = ids[i];
++        // Ownership check makes pending SDL3 notifications idempotent.
++        sc_input_manager_process_gamepad_device(im, &event);
++    }
++    SDL_free(ids);
++}
++
+ static void
+ sc_input_manager_process_gamepad_axis(struct sc_input_manager *im,
+-                                      const SDL_GamepadAxisEvent *event) {
+-    if (im->camera || !im->gp || im->screen->paused || im->disconnected) {
+-        return;
+-    }
+-
++                                       const SDL_GamepadAxisEvent *event) {
++    if (im->camera || !im->gp || im->screen->paused || im->suspended
++            || !im->focused || im->disconnected) return;
++    int idx = find_gamepad(im, event->which);
++    if (idx < 0) return;
+     enum sc_gamepad_axis axis = sc_gamepad_axis_from_sdl(event->axis);
+-    if (axis == SC_GAMEPAD_AXIS_UNKNOWN) {
+-        return;
+-    }
+-
++    if (axis < 0 || axis >= 6) return;
++    int16_t value = axis <= SC_GAMEPAD_AXIS_RIGHTY
++                  ? sc_mirror_filter_axis(event->value, im->deadzone)
++                  : event->value < 983 ? 0 : event->value; // trigger noise <3%
++    uint8_t bit = (uint8_t) (1u << axis);
++    if (im->gamepads[idx].blocked_axes & bit) {
++        if (!value) im->gamepads[idx].blocked_axes &= ~bit;
++        return; // must recenter AFTER focus/safety reset
++    }
++    if (im->gamepads[idx].axes[axis] == value) return;
++    im->gamepads[idx].axes[axis] = value;
+     struct sc_gamepad_axis_event evt = {
+-        .gamepad_id = event->which,
+-        .axis = axis,
+-        .value = event->value,
++        .gamepad_id = event->which, .axis = axis, .value = value,
+     };
+     im->gp->ops->process_gamepad_axis(im->gp, &evt);
++    im->last_interaction = SDL_GetTicks();
+ }
+ 
+ static void
+ sc_input_manager_process_gamepad_button(struct sc_input_manager *im,
+-                                       const SDL_GamepadButtonEvent *event) {
+-    if (im->camera || !im->gp || im->screen->paused || im->disconnected) {
+-        return;
+-    }
+-
++                                         const SDL_GamepadButtonEvent *event) {
++    if (im->camera || !im->gp || im->screen->paused || im->suspended
++            || !im->focused || im->disconnected) return;
++    int idx = find_gamepad(im, event->which);
++    if (idx < 0) return;
+     enum sc_gamepad_button button = sc_gamepad_button_from_sdl(event->button);
+-    if (button == SC_GAMEPAD_BUTTON_UNKNOWN) {
++    if (button < 0 || button >= 32) return;
++    uint32_t bit = UINT32_C(1) << button;
++    bool down = event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
++    if (im->gamepads[idx].blocked_buttons & bit) {
++        if (!down) im->gamepads[idx].blocked_buttons &= ~bit;
+         return;
+     }
+-
++    if (!!(im->gamepads[idx].buttons & bit) == down) return;
++    if (down) im->gamepads[idx].buttons |= bit;
++    else im->gamepads[idx].buttons &= ~bit;
+     struct sc_gamepad_button_event evt = {
+         .gamepad_id = event->which,
+-        .action = sc_action_from_sdl_gamepad_button_type(event->type),
+-        .button = button,
++        .action = down ? SC_ACTION_DOWN : SC_ACTION_UP, .button = button,
+     };
+     im->gp->ops->process_gamepad_button(im->gp, &evt);
++    im->last_interaction = SDL_GetTicks();
++}
++
++void
++sc_input_manager_release_all(struct sc_input_manager *im) {
++    if (im->disconnected) return;
++    if (im->gp) for (unsigned i = 0; i < SC_MAX_GAMEPADS; ++i) {
++        if (!im->gamepads[i].id) continue;
++        if (im->gp->ops->process_gamepad_reset)
++            im->gp->ops->process_gamepad_reset(im->gp, im->gamepads[i].id);
++        for (unsigned j = 0; j < 6; ++j) {
++            if (im->gamepads[i].axes[j]) im->gamepads[i].blocked_axes |= 1u << j;
++            im->gamepads[i].axes[j] = 0;
++        }
++        im->gamepads[i].blocked_buttons |= im->gamepads[i].buttons;
++        im->gamepads[i].buttons = 0;
++    }
++    if (im->kp) for (unsigned i = 0; i < SDL_SCANCODE_COUNT; ++i) {
++        if (!im->key_held[i]) continue;
++        struct sc_key_event event = im->held_keys[i];
++        event.action = SC_ACTION_UP; event.repeat = false; event.mods_state = 0;
++        im->kp->ops->process_key(im->kp, &event, SC_SEQUENCE_INVALID);
++        im->key_held[i] = false;
++    }
++    if (im->mp && im->mp->ops->process_mouse_click) {
++        for (unsigned bit = 1; bit <= SC_MOUSE_BUTTON_X2; bit <<= 1) {
++            if (!(im->mouse_buttons_state & bit)) continue;
++            im->mouse_buttons_state &= ~bit;
++            struct sc_mouse_click_event evt = im->last_mouse_click;
++            evt.action = SC_ACTION_UP; evt.button = bit;
++            evt.buttons_state = im->mouse_buttons_state;
++            im->mp->ops->process_mouse_click(im->mp, &evt);
++        }
++        if (im->vfinger_down && im->controller) {
++            struct sc_point point = inverse_point(im->last_mouse_click.position.point,
++                im->screen->frame_size, im->vfinger_invert_x, im->vfinger_invert_y);
++            simulate_virtual_finger(im, AMOTION_EVENT_ACTION_UP, point);
++            im->vfinger_down = false;
++        }
++    }
++    if (im->mp && im->mp->ops->process_touch)
++        for (unsigned i = 0; i < ARRAY_LEN(im->touches); ++i) {
++            if (!im->touches[i].active) continue;
++            struct sc_touch_event evt = im->touches[i].event;
++            evt.action = SC_TOUCH_ACTION_UP; evt.pressure = 0;
++            im->mp->ops->process_touch(im->mp, &evt);
++            im->touches[i].active = false;
++        }
++    im->last_interaction = 0;
++}
++
++void
++sc_input_manager_set_suspended(struct sc_input_manager *im, bool suspended) {
++    if (suspended && !im->suspended) sc_input_manager_release_all(im);
++    im->suspended = suspended;
++}
++
++bool
++sc_input_manager_is_interacting(struct sc_input_manager *im, uint64_t now) {
++    if (im->disconnected || !im->focused || im->suspended) return false;
++    if (im->last_interaction && now - im->last_interaction <= 1500) return true;
++    if (im->mouse_buttons_state) return true;
++    for (unsigned i = 0; i < SDL_SCANCODE_COUNT; ++i)
++        if (im->key_held[i]) return true;
++    for (unsigned i = 0; i < SC_MAX_GAMEPADS; ++i) {
++        if (im->gamepads[i].buttons) return true;
++        for (unsigned j = 0; j < 6; ++j) if (im->gamepads[i].axes[j]) return true;
++    }
++    return false;
++}
++
++void
++sc_input_manager_destroy(struct sc_input_manager *im) {
++    for (unsigned i = 0; i < SC_MAX_GAMEPADS; ++i) {
++        if (im->gamepads[i].handle) SDL_CloseGamepad(im->gamepads[i].handle);
++        im->gamepads[i].handle = NULL; im->gamepads[i].id = 0;
++    }
+ }
+ 
+ static bool
+@@ -1167,6 +1286,14 @@ void
+ sc_input_manager_handle_event(struct sc_input_manager *im,
+                               const SDL_Event *event) {
+     switch (event->type) {
++        case SDL_EVENT_WINDOW_FOCUS_LOST:
++        case SDL_EVENT_WINDOW_MINIMIZED:
++            sc_input_manager_release_all(im);
++            im->focused = false;
++            break;
++        case SDL_EVENT_WINDOW_FOCUS_GAINED:
++            im->focused = true;
++            break;
+         case SDL_EVENT_TEXT_INPUT:
+             sc_input_manager_process_text_input(im, &event->text);
+             break;
+diff --git a/app/src/input_manager.h b/app/src/input_manager.h
+index c986cbc5..a7170d09 100644
+--- a/app/src/input_manager.h
++++ b/app/src/input_manager.h
+@@ -1,3 +1,4 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
+ #ifndef SC_INPUTMANAGER_H
+ #define SC_INPUTMANAGER_H
+ 
+@@ -10,6 +11,7 @@
+ 
+ #include "controller.h"
+ #include "file_pusher.h"
++#include "hid/hid_gamepad.h"
+ #include "options.h"
+ #include "trait/gamepad_processor.h"
+ #include "trait/key_processor.h"
+@@ -48,6 +50,19 @@ struct sc_input_manager {
+     uint64_t next_sequence; // used for request acknowledgements
+ 
+     bool disconnected;
++    bool focused, suspended;
++    unsigned deadzone;
++    uint64_t last_interaction;
++    struct {
++        SDL_Gamepad *handle;
++        uint32_t id, buttons, blocked_buttons;
++        int16_t axes[6];
++        uint8_t blocked_axes;
++    } gamepads[SC_MAX_GAMEPADS];
++    struct sc_key_event held_keys[SDL_SCANCODE_COUNT];
++    bool key_held[SDL_SCANCODE_COUNT];
++    struct sc_mouse_click_event last_mouse_click;
++    struct { bool active; struct sc_touch_event event; } touches[10];
+ };
+ 
+ struct sc_input_manager_params {
+@@ -73,4 +88,11 @@ void
+ sc_input_manager_handle_event(struct sc_input_manager *im,
+                               const SDL_Event *event);
+ 
++/* LATCHI: safe neutralisation; held gamepad axes must recenter before reuse. */
++void sc_input_manager_release_all(struct sc_input_manager *im);
++void sc_input_manager_set_suspended(struct sc_input_manager *im, bool suspended);
++bool sc_input_manager_is_interacting(struct sc_input_manager *im, uint64_t now);
++void sc_input_manager_destroy(struct sc_input_manager *im);
++/* Direct startup sync, after server wait may have consumed SDL initial adds. */
++void sc_input_manager_sync_gamepads(struct sc_input_manager *im);
+ #endif
 diff --git a/app/src/main.c b/app/src/main.c
-index 89d7829..edf4fc0 100644
+index 89d78299..63009877 100644
 --- a/app/src/main.c
 +++ b/app/src/main.c
-@@ -1,7 +1,9 @@
-+/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
+@@ -1,7 +1,10 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
++/* LATCHI Mirror 1.1.0: modified distribution; see LATCHI-CHANGES.md. */
  #include "common.h"
  
  #include <stdbool.h>
@@ -275,7 +974,7 @@ index 89d7829..edf4fc0 100644
  #ifdef HAVE_V4L2
  # include <libavdevice/avdevice.h>
  #endif
-@@ -18,6 +20,7 @@
+@@ -18,6 +21,7 @@
  #include "util/net.h"
  #include "util/term.h"
  #include "version.h"
@@ -283,7 +982,7 @@ index 89d7829..edf4fc0 100644
  
  #ifdef _WIN32
  #include <windows.h>
-@@ -33,6 +36,11 @@ main_scrcpy(int argc, char *argv[]) {
+@@ -33,6 +37,11 @@ main_scrcpy(int argc, char *argv[]) {
      setbuf(stderr, NULL);
  #endif
  
@@ -291,16 +990,17 @@ index 89d7829..edf4fc0 100644
 +                    || !strcmp(argv[1], "--mirror-self-test"))) {
 +        return sc_mirror_demo(argc, argv);
 +    }
-+    printf("LATCHI Mirror 1.0.0 x64 / modified scrcpy client\n");
++    printf("LATCHI Mirror 1.1.0 x64 / modified scrcpy client\n");
      printf("scrcpy " SCRCPY_VERSION
             " <https://github.com/Genymobile/scrcpy>\n");
  
 diff --git a/app/src/mirror_controls.c b/app/src/mirror_controls.c
 new file mode 100644
-index 0000000..4fc7fab
+index 00000000..bc76dda7
 --- /dev/null
 +++ b/app/src/mirror_controls.c
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,318 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 +/* LATCHI Mirror modifications, Apache-2.0.
 + * A small renderer-local HUD: no WebView, per-frame CPU filter or pixel readback.
 + */
@@ -401,11 +1101,15 @@ index 0000000..4fc7fab
 +    *action = SC_MIRROR_ACTION_NONE;
 +    if (e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP) {
 +        SDL_Keycode k = e->key.key;
-+        bool reserved = k == SDLK_F8 || k == SDLK_F9 || k == SDLK_F10
++        bool reserved = k == SDLK_F6 || k == SDLK_F7 || k == SDLK_F8 || k == SDLK_F9 || k == SDLK_F10
 +                     || k == SDLK_F11 || k == SDLK_ESCAPE;
 +        if (e->type == SDL_EVENT_KEY_UP) return reserved;
 +        if (e->key.repeat) return reserved;
-+        if (k == SDLK_F8) {
++        if (k == SDLK_F6) {
++            *action = SC_MIRROR_ACTION_RELEASE;
++        } else if (k == SDLK_F7) {
++            *action = SC_MIRROR_ACTION_RECOVER;
++        } else if (k == SDLK_F8) {
 +            c->visible = true;
 +            c->panel = !c->panel;
 +        } else if (k == SDLK_F9) {
@@ -609,17 +1313,18 @@ index 0000000..4fc7fab
 +        button(r, x + 12, y + 414, "FULLSCREEN", false);
 +        button(r, x + 124, y + 414, "RESET", false);
 +        button(r, x + 236, y + 414, "CLOSE APP", false);
-+        text(r, x + 16, y + 456, "F9 SIZE  F10 HIDE  F11 FULLSCREEN", 128, 165, 178);
++        text(r, x + 16, y + 456, "F6 STOP INPUT  F7 RECOVER VIDEO", 128, 165, 178);
 +    }
 +    SDL_SetRenderDrawBlendMode(r, blend);
 +    SDL_SetRenderScale(r, oldx, oldy);
 +}
 diff --git a/app/src/mirror_controls.h b/app/src/mirror_controls.h
 new file mode 100644
-index 0000000..c4579af
+index 00000000..d42fb3cf
 --- /dev/null
 +++ b/app/src/mirror_controls.h
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,43 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 +/* LATCHI Mirror modifications, Apache-2.0. */
 +#ifndef SC_MIRROR_CONTROLS_H
 +#define SC_MIRROR_CONTROLS_H
@@ -645,6 +1350,8 @@ index 0000000..c4579af
 +    SC_MIRROR_ACTION_FULLSCREEN,
 +    SC_MIRROR_ACTION_EXIT_FULLSCREEN,
 +    SC_MIRROR_ACTION_QUIT,
++    SC_MIRROR_ACTION_RELEASE,
++    SC_MIRROR_ACTION_RECOVER,
 +};
 +void sc_mirror_controls_init(struct sc_mirror_controls *c, bool persistent);
 +void sc_mirror_controls_destroy(struct sc_mirror_controls *c);
@@ -662,7 +1369,7 @@ index 0000000..c4579af
 +#endif
 diff --git a/app/src/mirror_demo.c b/app/src/mirror_demo.c
 new file mode 100644
-index 0000000..59ec327
+index 00000000..59ec3274
 --- /dev/null
 +++ b/app/src/mirror_demo.c
 @@ -0,0 +1,235 @@
@@ -903,7 +1610,7 @@ index 0000000..59ec327
 +}
 diff --git a/app/src/mirror_geometry.c b/app/src/mirror_geometry.c
 new file mode 100644
-index 0000000..7104e6f
+index 00000000..7104e6f6
 --- /dev/null
 +++ b/app/src/mirror_geometry.c
 @@ -0,0 +1,23 @@
@@ -932,7 +1639,7 @@ index 0000000..7104e6f
 +}
 diff --git a/app/src/mirror_geometry.h b/app/src/mirror_geometry.h
 new file mode 100644
-index 0000000..480ed5f
+index 00000000..480ed5f5
 --- /dev/null
 +++ b/app/src/mirror_geometry.h
 @@ -0,0 +1,10 @@
@@ -948,7 +1655,7 @@ index 0000000..480ed5f
 +#endif
 diff --git a/app/src/mirror_latency.c b/app/src/mirror_latency.c
 new file mode 100644
-index 0000000..a4a67af
+index 00000000..a4a67af0
 --- /dev/null
 +++ b/app/src/mirror_latency.c
 @@ -0,0 +1,47 @@
@@ -1001,7 +1708,7 @@ index 0000000..a4a67af
 +}
 diff --git a/app/src/mirror_latency.h b/app/src/mirror_latency.h
 new file mode 100644
-index 0000000..7b7791f
+index 00000000..7b7791fd
 --- /dev/null
 +++ b/app/src/mirror_latency.h
 @@ -0,0 +1,17 @@
@@ -1024,7 +1731,7 @@ index 0000000..7b7791f
 +#endif
 diff --git a/app/src/mirror_renderer.c b/app/src/mirror_renderer.c
 new file mode 100644
-index 0000000..0ecfd9b
+index 00000000..0ecfd9b6
 --- /dev/null
 +++ b/app/src/mirror_renderer.c
 @@ -0,0 +1,14 @@
@@ -1044,7 +1751,7 @@ index 0000000..0ecfd9b
 +}
 diff --git a/app/src/mirror_renderer.h b/app/src/mirror_renderer.h
 new file mode 100644
-index 0000000..ab73b14
+index 00000000..ab73b14b
 --- /dev/null
 +++ b/app/src/mirror_renderer.h
 @@ -0,0 +1,7 @@
@@ -1055,8 +1762,160 @@ index 0000000..ab73b14
 +/* Try the selected/default renderer, then OpenGL, then CPU as a last resort. */
 +SDL_Renderer *sc_mirror_create_renderer(SDL_Window *window);
 +#endif
+diff --git a/app/src/mirror_safety.c b/app/src/mirror_safety.c
+new file mode 100644
+index 00000000..91ce0d2e
+--- /dev/null
++++ b/app/src/mirror_safety.c
+@@ -0,0 +1,105 @@
++/* LATCHI Mirror 1.1.0 additions, Apache-2.0. */
++#include "mirror_safety.h"
++#include <stdlib.h>
++#include <string.h>
++#include "hid/hid_gamepad.h"
++
++int16_t
++sc_mirror_filter_axis(int16_t value, unsigned percent) {
++    if (percent > 30) percent = 30;
++    int32_t magnitude = value < 0 ? -(int32_t) value : value;
++    int32_t limit = value < 0 ? 32768 : 32767;
++    int32_t deadzone = limit * percent / 100;
++    if (magnitude <= deadzone) return 0;
++    int32_t scaled = (magnitude - deadzone) * limit / (limit - deadzone);
++    return value < 0 ? -scaled : scaled;
++}
++
++unsigned
++sc_mirror_deadzone_from_env(void) {
++    const char *s = getenv("LATCHI_GAMEPAD_DEADZONE");
++    if (!s || !*s) return 12;
++    char *end;
++    long n = strtol(s, &end, 10);
++    return *end || n < 0 || n > 30 ? 12 : (unsigned) n;
++}
++
++static bool
++is_gamepad_report(const struct sc_control_msg *msg) {
++    return msg->type == SC_CONTROL_MSG_TYPE_UHID_INPUT
++        && msg->uhid_input.id >= SC_HID_ID_GAMEPAD_FIRST
++        && msg->uhid_input.id <= SC_HID_ID_GAMEPAD_LAST
++        && msg->uhid_input.size == 15;
++}
++
++bool
++sc_mirror_coalesce_gamepad(struct sc_control_msg_queue *queue,
++                            const struct sc_control_msg *msg) {
++    if (!is_gamepad_report(msg)) return false;
++    for (size_t i = queue->size; i > 0; --i) {
++        struct sc_control_msg *previous =
++            &queue->data[(queue->origin + i - 1) % queue->cap];
++        if (!is_gamepad_report(previous)) break;
++        if (previous->uhid_input.id != msg->uhid_input.id) continue;
++        if (memcmp(previous->uhid_input.data + 12,
++                   msg->uhid_input.data + 12, 3)) return false;
++        // A fully neutral report is a safety barrier, not an old axis sample.
++        static const uint8_t neutral[15] = {
++            0,128,0,128,0,128,0,128,0,0,0,0,0,0,0
++        };
++        if (!memcmp(previous->uhid_input.data, neutral, 15)
++                && memcmp(msg->uhid_input.data, neutral, 15)) return false;
++        *previous = *msg;
++        return true;
++    }
++    return false;
++}
++
++void
++sc_mirror_watchdog_init(struct sc_mirror_watchdog *w, bool enabled,
++                         uint64_t now) {
++    memset(w, 0, sizeof(*w));
++    w->enabled = enabled;
++    w->started_at = w->last_frame = now;
++}
++
++void
++sc_mirror_watchdog_frame(struct sc_mirror_watchdog *w, uint64_t now) {
++    w->last_frame = now;
++    w->seen_frame = true;
++    if (w->pending) {
++        w->pending = false;
++        /* Avoid resetting repeatedly for intermittent low frame rates. */
++        w->cooldown_until = now + 15000;
++    }
++}
++
++void
++sc_mirror_watchdog_request(struct sc_mirror_watchdog *w, uint64_t now) {
++    w->pending = true;
++    w->requested_at = now;
++}
++
++enum sc_mirror_recovery_action
++sc_mirror_watchdog_check(struct sc_mirror_watchdog *w, uint64_t now,
++                         bool eligible, bool interacting) {
++    if (!eligible) {
++        /* Losing focus, opening settings or explicit pause must not reconnect. */
++        w->pending = false;
++        w->cooldown_until = now + 1500;
++        return SC_MIRROR_RECOVERY_NONE;
++    }
++    if (w->pending) {
++        return now - w->requested_at >= 8000
++             ? SC_MIRROR_RECOVERY_RECONNECT : SC_MIRROR_RECOVERY_NONE;
++    }
++    if (!w->enabled || now < w->cooldown_until) return SC_MIRROR_RECOVERY_NONE;
++    if (!w->seen_frame) {
++        /* Only once we are in the connected event loop, not during RSA auth. */
++        return now - w->started_at >= 20000
++             ? SC_MIRROR_RECOVERY_RESET : SC_MIRROR_RECOVERY_NONE;
++    }
++    /* Lack of change alone is normal. Require actual PC input or a held stick. */
++    return interacting && now - w->last_frame >= 6000
++         ? SC_MIRROR_RECOVERY_RESET : SC_MIRROR_RECOVERY_NONE;
++}
+diff --git a/app/src/mirror_safety.h b/app/src/mirror_safety.h
+new file mode 100644
+index 00000000..07b30bb8
+--- /dev/null
++++ b/app/src/mirror_safety.h
+@@ -0,0 +1,35 @@
++/* LATCHI Mirror 1.1.0 additions, Apache-2.0. */
++#ifndef SC_MIRROR_SAFETY_H
++#define SC_MIRROR_SAFETY_H
++#include "common.h"
++#include <stdbool.h>
++#include <stdint.h>
++#include "controller.h"
++
++/* Stateless scaled axial deadzone: exact centre and full range, no timer. */
++int16_t sc_mirror_filter_axis(int16_t value, unsigned percent);
++unsigned sc_mirror_deadzone_from_env(void);
++
++/* Only full gamepad reports with identical button/hat states may merge.
++ * Never cross a create/destroy, keyboard, touch or button-edge barrier. */
++bool sc_mirror_coalesce_gamepad(struct sc_control_msg_queue *queue,
++                                const struct sc_control_msg *msg);
++
++/* Main-thread-only recovery state machine. Static screens are NOT failures. */
++struct sc_mirror_watchdog {
++    bool enabled, seen_frame, pending;
++    uint64_t started_at, last_frame, requested_at, cooldown_until;
++};
++enum sc_mirror_recovery_action {
++    SC_MIRROR_RECOVERY_NONE,
++    SC_MIRROR_RECOVERY_RESET,
++    SC_MIRROR_RECOVERY_RECONNECT,
++};
++void sc_mirror_watchdog_init(struct sc_mirror_watchdog *w, bool enabled,
++                             uint64_t now);
++void sc_mirror_watchdog_frame(struct sc_mirror_watchdog *w, uint64_t now);
++void sc_mirror_watchdog_request(struct sc_mirror_watchdog *w, uint64_t now);
++enum sc_mirror_recovery_action
++sc_mirror_watchdog_check(struct sc_mirror_watchdog *w, uint64_t now,
++                         bool eligible, bool interacting);
++#endif
 diff --git a/app/src/options.h b/app/src/options.h
-index 1eba9a8..6bd575d 100644
+index 1eba9a80..6bd575d6 100644
 --- a/app/src/options.h
 +++ b/app/src/options.h
 @@ -1,3 +1,4 @@
@@ -1072,16 +1931,149 @@ index 1eba9a8..6bd575d 100644
      SC_RENDER_FIT_STRETCHED,
      SC_RENDER_FIT_UNSCALED,
  };
+diff --git a/app/src/scrcpy.c b/app/src/scrcpy.c
+index 0967e5da..552f0306 100644
+--- a/app/src/scrcpy.c
++++ b/app/src/scrcpy.c
+@@ -1,3 +1,4 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
+ #include "scrcpy.h"
+ 
+ #include <assert.h>
+@@ -120,8 +121,14 @@ sdl_configure_ctrl_c_windows(void) {
+ static enum scrcpy_exit_code
+ event_loop(struct scrcpy *s, bool has_screen) {
+     SDL_Event event;
+-    while (SDL_WaitEvent(&event)) {
++    for (;;) {
++        if (has_screen && sc_screen_poll_recovery(&s->screen, SDL_GetTicks()))
++            return SCRCPY_EXIT_MIRROR_RECOVER;
++        if (!SDL_WaitEventTimeout(&event, 200)) continue;
+         switch (event.type) {
++            case SC_EVENT_MIRROR_RECOVER:
++                LOGW("LATCHI: requesting renderer/session recovery");
++                return SCRCPY_EXIT_MIRROR_RECOVER;
+             case SC_EVENT_DEVICE_DISCONNECTED:
+                 LOGW("Device disconnected");
+                 if (has_screen) {
+@@ -136,7 +143,7 @@ event_loop(struct scrcpy *s, bool has_screen) {
+                 return SCRCPY_EXIT_FAILURE;
+             case SC_EVENT_DECODER_ERROR:
+                 LOGE("Decoder error");
+-                return SCRCPY_EXIT_FAILURE;
++                return SCRCPY_EXIT_MIRROR_RECOVER;
+             case SC_EVENT_RECORDER_ERROR:
+                 LOGE("Recorder error");
+                 return SCRCPY_EXIT_FAILURE;
+@@ -266,9 +273,9 @@ sc_server_on_connection_failed(struct sc_server *server, void *userdata) {
+ 
+ static void
+ sc_server_on_connected(struct sc_server *server, void *userdata) {
+-    (void) server;
+     (void) userdata;
+-
++    // Structured LOCAL diagnostic: supervisor pins retries to this exact device.
++    if (server->serial) LOGI("LATCHI_DEVICE_SERIAL=%s", server->serial);
+     sc_push_event(SC_EVENT_SERVER_CONNECTED);
+ }
+ 
+@@ -299,30 +306,6 @@ scrcpy_generate_scid(void) {
+     return sc_rand_u32(&rand) & 0x7FFFFFFF;
+ }
+ 
+-static void
+-init_sdl_gamepads(void) {
+-    // Trigger a SDL_EVENT_GAMEPAD_ADDED event for all gamepads already
+-    // connected
+-    int count;
+-    SDL_JoystickID *joysticks = SDL_GetJoysticks(&count);
+-    if (!joysticks) {
+-        LOGE("Could not list joysticks: %s", SDL_GetError());
+-        return;
+-    }
+-
+-    for (int i = 0; i < count; ++i) {
+-        SDL_JoystickID joystick = joysticks[i];
+-        if (SDL_IsGamepad(joystick)) {
+-            SDL_Event event;
+-            event.gdevice.type = SDL_EVENT_GAMEPAD_ADDED;
+-            event.gdevice.which = joystick;
+-            SDL_PushEvent(&event);
+-        }
+-    }
+-
+-    SDL_free(joysticks);
+-}
+-
+ static void
+ set_terminal_title_with_prefix(const char *value) {
+     char title[128];
+@@ -1012,10 +995,6 @@ aoa_complete:
+         timeout_started = true;
+     }
+ 
+-    if (options->control
+-            && options->gamepad_input_mode != SC_GAMEPAD_INPUT_MODE_DISABLED) {
+-        init_sdl_gamepads();
+-    }
+ 
+     if (options->control && options->start_app) {
+         assert(controller);
+@@ -1036,6 +1015,13 @@ aoa_complete:
+         }
+     }
+ 
++    if (screen_initialized && options->control
++            && options->gamepad_input_mode != SC_GAMEPAD_INPUT_MODE_DISABLED) {
++        // Server connection wait may have consumed SDL3's initial notifications.
++        // Sync directly, once, without manufacturing duplicate queued events.
++        sc_input_manager_sync_gamepads(&s->screen.im);
++    }
++
+     ret = event_loop(s, options->window);
+ 
+     // Reject all new runnables, and execute the pending ones now
+@@ -1045,6 +1031,11 @@ aoa_complete:
+     disconnected = ret == SCRCPY_EXIT_DISCONNECTED;
+ 
+ end:
++    if (screen_initialized && controller_started && !disconnected) {
++        sc_input_manager_release_all(&s->screen.im);
++        // Never hang exit waiting for an unplugged or unresponsive phone.
++        sc_controller_flush(&s->controller, SC_TICK_FROM_MS(100));
++    }
+     if (timeout_started) {
+         sc_timeout_stop(&s->timeout);
+     }
+diff --git a/app/src/scrcpy.h b/app/src/scrcpy.h
+index 7f6a0fb2..85315c29 100644
+--- a/app/src/scrcpy.h
++++ b/app/src/scrcpy.h
+@@ -1,3 +1,4 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
+ #ifndef SCRCPY_H
+ #define SCRCPY_H
+ 
+@@ -14,6 +15,8 @@ enum scrcpy_exit_code {
+ 
+     // Device was disconnected while running
+     SCRCPY_EXIT_DISCONNECTED,
++    // LATCHI: renderer/decoder stalled, caller may rebuild the session safely.
++    SCRCPY_EXIT_MIRROR_RECOVER = 75,
+ };
+ 
+ enum scrcpy_exit_code
 diff --git a/app/src/screen.c b/app/src/screen.c
-index fec823e..fa92a4a 100644
+index fec823e7..3ee58142 100644
 --- a/app/src/screen.c
 +++ b/app/src/screen.c
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 +/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
  #include "screen.h"
  
  #include <assert.h>
-@@ -6,6 +7,7 @@
+@@ -6,6 +8,7 @@
  
  #include "events.h"
  #include "icon.h"
@@ -1089,7 +2081,7 @@ index fec823e..fa92a4a 100644
  #include "options.h"
  #include "util/log.h"
  #include "util/sdl.h"
-@@ -217,6 +219,16 @@ compute_content_rect(struct sc_size window_size, struct sc_size content_size,
+@@ -217,6 +220,16 @@ compute_content_rect(struct sc_size window_size, struct sc_size content_size,
          return;
      }
  
@@ -1106,7 +2098,7 @@ index fec823e..fa92a4a 100644
      assert(is_icon || render_fit == SC_RENDER_FIT_LETTERBOX);
  
      if (is_optimal_size(window_size, content_size)) {
-@@ -303,6 +315,10 @@ sc_screen_render(struct sc_screen *screen, bool update_content_rect) {
+@@ -303,6 +316,10 @@ sc_screen_render(struct sc_screen *screen, bool update_content_rect) {
          srcrect = &frame_rect;
      }
  
@@ -1117,33 +2109,51 @@ index fec823e..fa92a4a 100644
      bool ok = false;
      if (orientation == SC_ORIENTATION_0) {
          // always align to a physical pixel
-@@ -339,7 +355,17 @@ sc_screen_render(struct sc_screen *screen, bool update_content_rect) {
-         LOGE("Could not render texture: %s", SDL_GetError());
-     }
+@@ -337,10 +354,30 @@ sc_screen_render(struct sc_screen *screen, bool update_content_rect) {
  
-+    if (!screen->is_icon_active) {
-+        sc_mirror_controls_tint(&screen->mirror, renderer, &geometry);
+     if (!ok) {
+         LOGE("Could not render texture: %s", SDL_GetError());
++        if (!screen->recovery_requested) {
++            screen->recovery_requested = true;
++            sc_push_event(SC_EVENT_MIRROR_RECOVER);
++        }
 +    }
 +
++    if (!screen->is_icon_active) {
++        sc_mirror_controls_tint(&screen->mirror, renderer, &geometry);
+     }
+ 
  end:
+-    sc_sdl_render_present(renderer);
 +    if (screen->video && !screen->disconnected) {
 +        struct sc_size ws = sc_sdl_get_window_size(screen->window);
 +        sc_mirror_controls_layout(&screen->mirror, ws.width, ws.height);
 +        sc_mirror_controls_draw(&screen->mirror, renderer);
 +    }
 +    screen->mirror.last_redraw = SDL_GetTicks();
-     sc_sdl_render_present(renderer);
++    if (!SDL_RenderPresent(renderer)) {
++        LOGE("LATCHI: render presentation failed: %s", SDL_GetError());
++        if (!screen->recovery_requested) {
++            screen->recovery_requested = true;
++            sc_push_event(SC_EVENT_MIRROR_RECOVER);
++        }
++    }
  }
  
-@@ -517,6 +543,7 @@ sc_screen_frame_sink_push_session(struct sc_frame_sink *sink,
+ static void
+@@ -517,6 +554,11 @@ sc_screen_frame_sink_push_session(struct sc_frame_sink *sink,
  bool
  sc_screen_init(struct sc_screen *screen,
                 const struct sc_screen_params *params) {
 +    memset(&screen->mirror, 0, sizeof(screen->mirror));
++    const char *recovery = getenv("LATCHI_AUTO_RECOVER");
++    sc_mirror_watchdog_init(&screen->watchdog, recovery && !strcmp(recovery, "1"),
++                            SDL_GetTicks());
++    screen->recovery_requested = false;
      screen->controller = params->controller;
  
      screen->resize_pending = false;
-@@ -613,7 +640,7 @@ sc_screen_init(struct sc_screen *screen,
+@@ -613,7 +655,7 @@ sc_screen_init(struct sc_screen *screen,
          goto error_destroy_fps_counter;
      }
  
@@ -1152,7 +2162,7 @@ index fec823e..fa92a4a 100644
      if (!screen->renderer) {
          LOGE("Could not create renderer: %s", SDL_GetError());
          goto error_destroy_window;
-@@ -735,6 +762,12 @@ sc_screen_init(struct sc_screen *screen,
+@@ -735,6 +777,12 @@ sc_screen_init(struct sc_screen *screen,
      screen->open = false;
  #endif
  
@@ -1165,15 +2175,37 @@ index fec823e..fa92a4a 100644
      if (!screen->video) {
          // Show the window immediately
          screen->window_shown = true;
-@@ -838,6 +871,7 @@ sc_screen_join(struct sc_screen *screen) {
+@@ -838,6 +886,12 @@ sc_screen_join(struct sc_screen *screen) {
  
  void
  sc_screen_destroy(struct sc_screen *screen) {
++#ifdef CONTINUOUS_RESIZING_WORKAROUND
++    // Do not let SDL's destroy/resize events render into already freed textures.
++    if (screen->video) SDL_RemoveEventWatch(event_watcher, screen);
++#endif
++    sc_input_manager_destroy(&screen->im);
 +    sc_mirror_controls_destroy(&screen->mirror);
  #ifndef NDEBUG
      assert(!screen->open);
  #endif
-@@ -1109,6 +1143,7 @@ sc_screen_resize_to_fit(struct sc_screen *screen) {
+@@ -988,6 +1042,8 @@ sc_screen_apply_frame(struct sc_screen *screen, bool can_resize) {
+     }
+ 
+     sc_screen_render(screen, false);
++    if (!screen->recovery_requested)
++        sc_mirror_watchdog_frame(&screen->watchdog, SDL_GetTicks());
+     return true;
+ }
+ 
+@@ -1050,6 +1106,7 @@ sc_screen_set_paused(struct sc_screen *screen, bool paused) {
+     }
+ 
+     screen->paused = paused;
++    sc_input_manager_set_suspended(&screen->im, paused || screen->mirror.panel);
+ }
+ 
+ void
+@@ -1109,6 +1166,7 @@ sc_screen_resize_to_fit(struct sc_screen *screen) {
          return;
      }
  
@@ -1181,7 +2213,7 @@ index fec823e..fa92a4a 100644
      assert(screen->render_fit == SC_RENDER_FIT_LETTERBOX);
  
      struct sc_point point = sc_sdl_get_window_position(screen->window);
-@@ -1170,6 +1205,38 @@ sc_disconnect_on_timeout(struct sc_disconnect *d, void *userdata) {
+@@ -1170,6 +1228,46 @@ sc_disconnect_on_timeout(struct sc_disconnect *d, void *userdata) {
  
  void
  sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
@@ -1190,6 +2222,14 @@ index fec823e..fa92a4a 100644
 +        sc_mirror_controls_layout(&screen->mirror, ws.width, ws.height);
 +        enum sc_mirror_action action;
 +        if (sc_mirror_controls_event(&screen->mirror, event, &action)) {
++            sc_input_manager_set_suspended(&screen->im,
++                                           screen->paused || screen->mirror.panel);
++            if (action == SC_MIRROR_ACTION_RELEASE) {
++                sc_input_manager_release_all(&screen->im);
++                LOGI("LATCHI: F6 released PC input; recenter sticks before reuse");
++            } else if (action == SC_MIRROR_ACTION_RECOVER) {
++                sc_screen_request_video_reset(screen, SDL_GetTicks());
++            }
 +            enum sc_mirror_fit fit = screen->mirror.fit;
 +            if (screen->render_fit != SC_RENDER_FIT_UNSCALED
 +                    || fit != SC_MIRROR_FIT) {
@@ -1220,33 +2260,388 @@ index fec823e..fa92a4a 100644
      switch (event->type) {
          case SC_EVENT_OPEN_WINDOW: {
              struct sc_size *size = event->user.data1;
+@@ -1192,7 +1290,11 @@ sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
+         case SC_EVENT_NEW_FRAME: {
+             bool ok = sc_screen_update_frame(screen);
+             if (!ok) {
+-                LOGE("Frame update failed\n");
++                LOGE("Frame update failed");
++                if (!screen->recovery_requested) {
++                    screen->recovery_requested = true;
++                    sc_push_event(SC_EVENT_MIRROR_RECOVER);
++                }
+             }
+             return;
+         }
+@@ -1251,6 +1353,14 @@ sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
+             return;
+     }
+ 
++    if (event->type == SDL_EVENT_WINDOW_FOCUS_LOST
++            || event->type == SDL_EVENT_WINDOW_MINIMIZED) {
++        // Run before relative-mouse capture consumes FOCUS_LOST.
++        sc_input_manager_handle_event(&screen->im, event);
++        if (sc_screen_is_relative_mode(screen))
++            sc_mouse_capture_handle_event(&screen->mc, event);
++        return;
++    }
+     if (sc_screen_is_relative_mode(screen)
+             && sc_mouse_capture_handle_event(&screen->mc, event)) {
+         // The mouse capture handler consumed the event
+@@ -1364,3 +1474,39 @@ sc_screen_convert_window_to_frame_coords(struct sc_screen *screen,
+ 
+     return result;
+ }
++
++bool
++sc_screen_request_video_reset(struct sc_screen *screen, uint64_t now) {
++    if (!screen->video || screen->disconnected || screen->watchdog.pending) return false;
++    sc_input_manager_release_all(&screen->im);
++    if (!screen->controller) {
++        if (!screen->recovery_requested) {
++            screen->recovery_requested = true;
++            sc_push_event(SC_EVENT_MIRROR_RECOVER);
++        }
++        return false;
++    }
++    struct sc_control_msg msg = {.type = SC_CONTROL_MSG_TYPE_RESET_VIDEO};
++    if (!sc_controller_push_msg(screen->controller, &msg)) return false;
++    sc_mirror_watchdog_request(&screen->watchdog, now);
++    LOGW("LATCHI: requesting video reset; PC input neutralized");
++    return true;
++}
++
++bool
++sc_screen_poll_recovery(struct sc_screen *screen, uint64_t now) {
++    if (!screen->video || screen->disconnected || screen->recovery_requested)
++        return screen->recovery_requested;
++    bool eligible = !screen->paused && !screen->mirror.panel && screen->im.focused;
++    bool interacting = sc_input_manager_is_interacting(&screen->im, now);
++    enum sc_mirror_recovery_action action =
++        sc_mirror_watchdog_check(&screen->watchdog, now, eligible, interacting);
++    if (action == SC_MIRROR_RECOVERY_RESET) {
++        sc_screen_request_video_reset(screen, now);
++    } else if (action == SC_MIRROR_RECOVERY_RECONNECT) {
++        sc_input_manager_release_all(&screen->im);
++        LOGW("LATCHI: video reset timed out; requesting bounded launcher recovery");
++        return true;
++    }
++    return false;
++}
 diff --git a/app/src/screen.h b/app/src/screen.h
-index ffa0360..cc1691e 100644
+index ffa03608..5d846314 100644
 --- a/app/src/screen.h
 +++ b/app/src/screen.h
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 +/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
  #ifndef SC_SCREEN_H
  #define SC_SCREEN_H
  
-@@ -17,6 +18,7 @@
+@@ -17,6 +19,8 @@
  #include "frame_buffer.h"
  #include "input_manager.h"
  #include "mouse_capture.h"
 +#include "mirror_controls.h"
++#include "mirror_safety.h"
  #include "options.h"
  #include "texture.h"
  #include "trait/key_processor.h"
-@@ -75,6 +77,7 @@ struct sc_screen {
+@@ -75,6 +79,9 @@ struct sc_screen {
  #endif
  
      enum sc_render_fit render_fit;
 +    struct sc_mirror_controls mirror; // LATCHI renderer-local controls
++    struct sc_mirror_watchdog watchdog;
++    bool recovery_requested;
  
      struct sc_size frame_size;
      struct sc_size content_size; // rotated frame_size
+@@ -226,4 +233,7 @@ sc_screen_disable_hwdec(struct sc_screen *screen) {
+     return sc_texture_disable_hwdec(&screen->tex);
+ }
+ 
++/* LATCHI: non-blocking main-thread recovery poll (static frames are allowed). */
++bool sc_screen_poll_recovery(struct sc_screen *screen, uint64_t now);
++bool sc_screen_request_video_reset(struct sc_screen *screen, uint64_t now);
+ #endif
+diff --git a/app/src/trait/gamepad_processor.h b/app/src/trait/gamepad_processor.h
+index 5e8dc2a4..c440a79c 100644
+--- a/app/src/trait/gamepad_processor.h
++++ b/app/src/trait/gamepad_processor.h
+@@ -1,3 +1,4 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
+ #ifndef SC_GAMEPAD_PROCESSOR_H
+ #define SC_GAMEPAD_PROCESSOR_H
+ 
+@@ -15,6 +16,10 @@ struct sc_gamepad_processor {
+ };
+ 
+ struct sc_gamepad_processor_ops {
++    /* LATCHI optional complete neutral report, used on focus/pause/recovery. */
++    void (*process_gamepad_reset)(struct sc_gamepad_processor *gp,
++                                  uint32_t gamepad_id);
++
+ 
+     /**
+      * Process a gamepad device added event
+diff --git a/app/src/uhid/gamepad_uhid.c b/app/src/uhid/gamepad_uhid.c
+index 2ae9bb7d..00b41645 100644
+--- a/app/src/uhid/gamepad_uhid.c
++++ b/app/src/uhid/gamepad_uhid.c
+@@ -1,3 +1,4 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
+ #include "gamepad_uhid.h"
+ 
+ #include <assert.h>
+@@ -56,7 +57,7 @@ sc_gamepad_uhid_send_close(struct sc_gamepad_uhid *gamepad,
+                            const struct sc_hid_close *hid_close) {
+     struct sc_control_msg msg;
+     msg.type = SC_CONTROL_MSG_TYPE_UHID_DESTROY;
+-    msg.uhid_create.id = hid_close->hid_id;
++    msg.uhid_destroy.id = hid_close->hid_id;
+ 
+     if (!sc_controller_push_msg(gamepad->controller, &msg)) {
+         LOGE("Could not push UHID_DESTROY message (gamepad)");
+@@ -80,6 +81,9 @@ sc_gamepad_processor_process_gamepad_added(struct sc_gamepad_processor *gp,
+     LOGI("Gamepad added: [%" PRIu32 "] %s", event->gamepad_id, name);
+ 
+     sc_gamepad_uhid_send_open(gamepad, &hid_open);
++    struct sc_hid_input input;
++    if (sc_hid_gamepad_generate_reset(&gamepad->hid, &input, event->gamepad_id))
++        sc_gamepad_uhid_send_input(gamepad, &input, "initial neutral");
+ }
+ 
+ static void
+@@ -127,6 +131,14 @@ sc_gamepad_processor_process_gamepad_button(struct sc_gamepad_processor *gp,
+ 
+ }
+ 
++static void
++sc_gamepad_uhid_reset(struct sc_gamepad_processor *gp, uint32_t id) {
++    struct sc_gamepad_uhid *gamepad = DOWNCAST(gp);
++    struct sc_hid_input input;
++    if (sc_hid_gamepad_generate_reset(&gamepad->hid, &input, id))
++        sc_gamepad_uhid_send_input(gamepad, &input, "gamepad neutral");
++}
++
+ void
+ sc_gamepad_uhid_init(struct sc_gamepad_uhid *gamepad,
+                      struct sc_controller *controller) {
+@@ -135,6 +147,7 @@ sc_gamepad_uhid_init(struct sc_gamepad_uhid *gamepad,
+     gamepad->controller = controller;
+ 
+     static const struct sc_gamepad_processor_ops ops = {
++        .process_gamepad_reset = sc_gamepad_uhid_reset,
+         .process_gamepad_added = sc_gamepad_processor_process_gamepad_added,
+         .process_gamepad_removed = sc_gamepad_processor_process_gamepad_removed,
+         .process_gamepad_axis = sc_gamepad_processor_process_gamepad_axis,
+diff --git a/app/src/usb/gamepad_aoa.c b/app/src/usb/gamepad_aoa.c
+index d29b1a78..c5016ca7 100644
+--- a/app/src/usb/gamepad_aoa.c
++++ b/app/src/usb/gamepad_aoa.c
+@@ -1,3 +1,4 @@
++/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
+ #include "gamepad_aoa.h"
+ 
+ #include <stdbool.h>
+@@ -73,6 +74,15 @@ sc_gamepad_processor_process_gamepad_button(struct sc_gamepad_processor *gp,
+     }
+ }
+ 
++static void
++sc_gamepad_aoa_reset(struct sc_gamepad_processor *gp, uint32_t id) {
++    struct sc_gamepad_aoa *gamepad = DOWNCAST(gp);
++    struct sc_hid_input input;
++    if (sc_hid_gamepad_generate_reset(&gamepad->hid, &input, id)
++            && !sc_aoa_push_input(gamepad->aoa, &input))
++        LOGW("Could not push AOA gamepad neutral report");
++}
++
+ void
+ sc_gamepad_aoa_init(struct sc_gamepad_aoa *gamepad, struct sc_aoa *aoa) {
+     gamepad->aoa = aoa;
+@@ -80,6 +90,7 @@ sc_gamepad_aoa_init(struct sc_gamepad_aoa *gamepad, struct sc_aoa *aoa) {
+     sc_hid_gamepad_init(&gamepad->hid);
+ 
+     static const struct sc_gamepad_processor_ops ops = {
++        .process_gamepad_reset = sc_gamepad_aoa_reset,
+         .process_gamepad_added = sc_gamepad_processor_process_gamepad_added,
+         .process_gamepad_removed = sc_gamepad_processor_process_gamepad_removed,
+         .process_gamepad_axis = sc_gamepad_processor_process_gamepad_axis,
+diff --git a/app/tests/fixtures/latchi-h264-recovery.bin b/app/tests/fixtures/latchi-h264-recovery.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..27448663cea03cb101fe79051a8020a70ac626f9
+GIT binary patch
+literal 19924
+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
+
+literal 0
+HcmV?d00001
+
 diff --git a/app/tests/test_cli.c b/app/tests/test_cli.c
-index de605cb..c699262 100644
+index de605cb9..c6992624 100644
 --- a/app/tests/test_cli.c
 +++ b/app/tests/test_cli.c
 @@ -1,3 +1,4 @@
@@ -1296,7 +2691,7 @@ index de605cb..c699262 100644
  }
 diff --git a/app/tests/test_mirror_geometry.c b/app/tests/test_mirror_geometry.c
 new file mode 100644
-index 0000000..0c74672
+index 00000000..0c74672c
 --- /dev/null
 +++ b/app/tests/test_mirror_geometry.c
 @@ -0,0 +1,34 @@
@@ -1336,7 +2731,7 @@ index 0000000..0c74672
 +}
 diff --git a/app/tests/test_mirror_h264_recovery.c b/app/tests/test_mirror_h264_recovery.c
 new file mode 100644
-index 0000000..94f287b
+index 00000000..94f287b0
 --- /dev/null
 +++ b/app/tests/test_mirror_h264_recovery.c
 @@ -0,0 +1,134 @@
@@ -1474,9 +2869,149 @@ index 0000000..94f287b
 + printf("H264 recovery: %d checks PASS; baseline=60 frames, stale=35, recovered=20, matching pixel CRCs\n",checks);
 + return 0;
 +}
+diff --git a/app/tests/test_mirror_input.c b/app/tests/test_mirror_input.c
+new file mode 100644
+index 00000000..0eb499de
+--- /dev/null
++++ b/app/tests/test_mirror_input.c
+@@ -0,0 +1,134 @@
++/* LATCHI Mirror 1.1.0, Apache-2.0.
++ * ACTUAL SDL3 -> input_manager -> UHID/SDK -> controller queue, virtual devices.
++ * No physical gamepad, phone, Windows hardware or Android control permission is tested.
++ */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <SDL3/SDL.h>
++#include "screen.h"
++#include "cli.h"
++#include "events.h"
++#include "keyboard_sdk.h"
++#include "mouse_sdk.h"
++#include "uhid/gamepad_uhid.h"
++static unsigned checks;
++#define CHECK(x) do { ++checks; if (!(x)) { fprintf(stderr,"FAIL %d: %s / %s\n",__LINE__,#x,SDL_GetError()); abort(); } } while (0)
++static uint16_t read16le(const uint8_t *p){return (uint16_t)(p[0]|((uint16_t)p[1]<<8));}
++static void ended(struct sc_controller *c,bool error,void *data){(void)c;(void)error;(void)data;}
++static void clear(struct sc_controller *c){
++ while(!sc_vecdeque_is_empty(&c->queue)){struct sc_control_msg m=sc_vecdeque_pop(&c->queue);sc_control_msg_destroy(&m);}
++}
++static struct sc_control_msg *tail(struct sc_controller *c){
++ CHECK(c->queue.size>0);return &c->queue.data[(c->queue.origin+c->queue.size-1)%c->queue.cap];
++}
++static void neutral(const struct sc_control_msg *m){
++ CHECK(m->type==SC_CONTROL_MSG_TYPE_UHID_INPUT);CHECK(m->uhid_input.size==15);
++ for(unsigned i=0;i<8;i+=2)CHECK(read16le(m->uhid_input.data+i)==32768);
++ for(unsigned i=8;i<15;++i)CHECK(m->uhid_input.data[i]==0);
++}
++static void axis(struct sc_screen *s,SDL_JoystickID id,int axis,int16_t value){
++ SDL_Event e={.type=SDL_EVENT_GAMEPAD_AXIS_MOTION};e.gaxis.which=id;e.gaxis.axis=(Uint8)axis;e.gaxis.value=value;sc_screen_handle_event(s,&e);
++}
++static void button(struct sc_screen *s,SDL_JoystickID id,bool down){
++ SDL_Event e={.type=down?SDL_EVENT_GAMEPAD_BUTTON_DOWN:SDL_EVENT_GAMEPAD_BUTTON_UP};e.gbutton.which=id;e.gbutton.button=SDL_GAMEPAD_BUTTON_SOUTH;sc_screen_handle_event(s,&e);
++}
++static void window_event(struct sc_screen *s,Uint32 type){SDL_Event e={.type=type};sc_screen_handle_event(s,&e);}
++static void key(struct sc_screen *s,SDL_Keycode k,SDL_Scancode scan,bool down){
++ SDL_Event e={.type=down?SDL_EVENT_KEY_DOWN:SDL_EVENT_KEY_UP};e.key.key=k;e.key.scancode=scan;sc_screen_handle_event(s,&e);
++}
++static SDL_JoystickID attach(void){
++ SDL_VirtualJoystickDesc d;SDL_INIT_INTERFACE(&d);d.type=SDL_JOYSTICK_TYPE_GAMEPAD;
++ d.naxes=6;d.nbuttons=15;d.axis_mask=(1u<<6)-1;d.button_mask=(1u<<15)-1;d.name="LATCHI virtual regression gamepad";
++ SDL_JoystickID id=SDL_AttachVirtualJoystick(&d);CHECK(id);CHECK(SDL_IsGamepad(id));return id;
++}
++static void device(struct sc_screen *s,SDL_JoystickID id,bool add){SDL_Event e={.type=add?SDL_EVENT_GAMEPAD_ADDED:SDL_EVENT_GAMEPAD_REMOVED};e.gdevice.which=id;sc_screen_handle_event(s,&e);}
++static void launcher_cli_matrix(void){
++ for(int input=0;input<3;++input)for(int renderer=0;renderer<4;++renderer){
++  struct scrcpy_cli_args args={.opts=scrcpy_options_default};
++  char *av[40]={"scrcpy","--video-codec=h264","--max-size=960","--max-fps=60",
++   "--video-bit-rate=4M","--video-buffer=0","--video-codec-options=i-frame-interval=1",
++   "--no-mipmaps","--no-window-aspect-ratio-lock","--no-terminal-title",
++   "--window-title=LATCHI Mirror","--render-fit=letterbox","--fullscreen","--audio-buffer=40",
++   "--no-clipboard-autosync","--select-usb"};
++  int n=16;
++  av[n++]=input==0?"--gamepad=uhid":input==1?"--no-control":"--gamepad=disabled";
++  av[n++]=renderer==1?"--render-driver=opengl":renderer==2?"--render-driver=software":"--render-driver=direct3d11";
++  av[n++]=renderer==0?"--hwdec=auto":"--hwdec=disabled";
++  if(input!=1){av[n++]="--stay-awake";av[n++]="--keep-active";av[n++]="--no-mouse-hover";}
++  CHECK(scrcpy_parse_args(&args,n,av));CHECK(args.opts.control==(input!=1));
++  CHECK(args.opts.video_buffer==0);CHECK(!args.opts.turn_screen_off);
++ }
++}
++int main(void){
++ launcher_cli_matrix();
++ CHECK(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMEPAD|SDL_INIT_EVENTS));CHECK(sc_main_thread_init());
++ SDL_JoystickID id=attach();
++ // The real server-connection wait consumes default events before im exists.
++ SDL_FlushEvent(SDL_EVENT_GAMEPAD_ADDED);
++ struct sc_controller c;static const struct sc_controller_callbacks callbacks={.on_ended=ended};
++ CHECK(sc_controller_init(&c,SC_SOCKET_NONE,&callbacks,NULL));
++ struct sc_gamepad_uhid gp;sc_gamepad_uhid_init(&gp,&c);
++ struct sc_keyboard_sdk kb;sc_keyboard_sdk_init(&kb,&c,SC_KEY_INJECT_MODE_MIXED,true);
++ struct sc_mouse_sdk mouse;sc_mouse_sdk_init(&mouse,&c,false);
++ struct sc_screen s;
++ struct sc_screen_params p={.video=true,.window_title="LATCHI input regression",
++  .window_width=640,.window_height=360,.window_x=SC_WINDOW_POSITION_UNDEFINED,.window_y=SC_WINDOW_POSITION_UNDEFINED,
++  .render_fit=SC_RENDER_FIT_LETTERBOX,.hwdec_mode=SC_HWDEC_MODE_DISABLED,
++  .controller=&c,.gp=&gp.gamepad_processor,.kp=&kb.key_processor,.mp=&mouse.mouse_processor};
++ CHECK(sc_screen_init(&s,&p));SDL_free(s.mirror.settings_file);s.mirror.settings_file=NULL;s.im.deadzone=12;
++ AVCodecContext ctx={.pix_fmt=AV_PIX_FMT_YUV420P,.width=320,.height=180};
++ struct sc_stream_session session={.video={.width=320,.height=180}};
++ CHECK(s.frame_sink.ops->open(&s.frame_sink,&ctx,&session));SDL_Event e;CHECK(sc_dequeue_event(SC_EVENT_OPEN_WINDOW,&e));sc_screen_handle_event(&s,&e);
++ AVFrame *frame=av_frame_alloc();CHECK(frame);frame->format=AV_PIX_FMT_YUV420P;frame->width=320;frame->height=180;CHECK(av_frame_get_buffer(frame,32)>=0);
++ for(unsigned plane=0;plane<3;++plane)for(int y=0;y<(plane?90:180);++y)memset(frame->data[plane]+y*frame->linesize[plane],128,plane?160:320);
++ CHECK(s.frame_sink.ops->push(&s.frame_sink,frame)==SC_SINK_OK);CHECK(sc_dequeue_event(SC_EVENT_NEW_FRAME,&e));sc_screen_handle_event(&s,&e);
++ sc_input_manager_sync_gamepads(&s.im);CHECK(c.queue.size==2);
++ sc_input_manager_sync_gamepads(&s.im);device(&s,id,true);device(&s,id,true);CHECK(c.queue.size==2);neutral(tail(&c));CHECK(SDL_GetGamepadFromID(id));clear(&c);
++ for(int i=-2000;i<2000;i+=31)axis(&s,id,SDL_GAMEPAD_AXIS_RIGHTX,(int16_t)i);
++ CHECK(c.queue.size==0);axis(&s,id,SDL_GAMEPAD_AXIS_RIGHTX,24000);CHECK(c.queue.size==1);CHECK(read16le(tail(&c)->uhid_input.data+4)>32768);
++ for(int i=0;i<5000;++i)axis(&s,id,SDL_GAMEPAD_AXIS_RIGHTX,(int16_t)(15000+i%10000));
++ CHECK(c.queue.size==1);button(&s,id,true);CHECK(c.queue.size==2);axis(&s,id,SDL_GAMEPAD_AXIS_RIGHTX,0);CHECK(c.queue.size==2);button(&s,id,false);CHECK(c.queue.size==3);neutral(tail(&c));clear(&c);
++ // Fill beyond the original soft limit: release reports and key-ups must survive.
++ struct sc_control_msg filler={.type=SC_CONTROL_MSG_TYPE_INJECT_KEYCODE,.inject_keycode={.action=AKEY_EVENT_ACTION_DOWN,.keycode=AKEYCODE_DPAD_UP}};
++ for(unsigned i=0;i<80;++i)CHECK(sc_controller_push_msg(&c,&filler));
++ axis(&s,id,SDL_GAMEPAD_AXIS_RIGHTX,25000);button(&s,id,true);window_event(&s,SDL_EVENT_WINDOW_FOCUS_LOST);
++ CHECK(!s.im.focused);CHECK(c.queue.size>80);neutral(tail(&c));size_t size=c.queue.size;
++ axis(&s,id,SDL_GAMEPAD_AXIS_RIGHTX,27000);button(&s,id,true);CHECK(c.queue.size==size);
++ window_event(&s,SDL_EVENT_WINDOW_FOCUS_GAINED);axis(&s,id,SDL_GAMEPAD_AXIS_RIGHTX,27000);CHECK(c.queue.size==size);
++ axis(&s,id,SDL_GAMEPAD_AXIS_RIGHTX,0);button(&s,id,false);axis(&s,id,SDL_GAMEPAD_AXIS_RIGHTX,27000);CHECK(c.queue.size==size+1);
++ clear(&c);
++ key(&s,SDLK_F6,SDL_SCANCODE_F6,true);neutral(tail(&c));size=c.queue.size;key(&s,SDLK_F6,SDL_SCANCODE_F6,false);CHECK(c.queue.size==size);
++ axis(&s,id,SDL_GAMEPAD_AXIS_RIGHTX,0);axis(&s,id,SDL_GAMEPAD_AXIS_RIGHTX,22000);sc_screen_set_paused(&s,true);CHECK(s.im.suspended);neutral(tail(&c));
++ size=c.queue.size;axis(&s,id,SDL_GAMEPAD_AXIS_LEFTX,26000);CHECK(c.queue.size==size);sc_screen_set_paused(&s,false);CHECK(!s.im.suspended);
++ axis(&s,id,SDL_GAMEPAD_AXIS_RIGHTX,0);clear(&c);
++ // An ordinary forwarded key is released on Alt-Tab (not only joystick state).
++ key(&s,SDLK_W,SDL_SCANCODE_W,true);CHECK(s.im.key_held[SDL_SCANCODE_W]);
++ window_event(&s,SDL_EVENT_WINDOW_FOCUS_LOST);CHECK(!s.im.key_held[SDL_SCANCODE_W]);
++ CHECK(tail(&c)->type==SC_CONTROL_MSG_TYPE_INJECT_KEYCODE);CHECK(tail(&c)->inject_keycode.action==AKEY_EVENT_ACTION_UP);
++ window_event(&s,SDL_EVENT_WINDOW_FOCUS_GAINED);clear(&c);
++ // A forwarded mouse drag is released before focus is given away.
++ e=(SDL_Event){.type=SDL_EVENT_MOUSE_BUTTON_DOWN};e.button.button=SDL_BUTTON_LEFT;e.button.x=100;e.button.y=120;
++ sc_screen_handle_event(&s,&e);CHECK(s.im.mouse_buttons_state==SC_MOUSE_BUTTON_LEFT);
++ window_event(&s,SDL_EVENT_WINDOW_FOCUS_LOST);CHECK(!s.im.mouse_buttons_state);CHECK(tail(&c)->type==SC_CONTROL_MSG_TYPE_INJECT_TOUCH_EVENT);CHECK(tail(&c)->inject_touch_event.action==AMOTION_EVENT_ACTION_UP);
++ window_event(&s,SDL_EVENT_WINDOW_FOCUS_GAINED);clear(&c);
++ // Real screen F7 path uses the existing unchanged server RESET_VIDEO protocol.
++ key(&s,SDLK_F7,SDL_SCANCODE_F7,true);CHECK(s.watchdog.pending);CHECK(tail(&c)->type==SC_CONTROL_MSG_TYPE_RESET_VIDEO);
++ size=c.queue.size;key(&s,SDLK_F7,SDL_SCANCODE_F7,true);CHECK(c.queue.size==size);
++ CHECK(sc_screen_poll_recovery(&s,s.watchdog.requested_at+8000));clear(&c);
++ sc_mirror_watchdog_init(&s.watchdog,false,SDL_GetTicks());
++ // Settings suspend input and send one neutral; closing does not reapply held axes.
++ key(&s,SDLK_F8,SDL_SCANCODE_F8,true);CHECK(s.mirror.panel&&s.im.suspended);neutral(tail(&c));
++ size=c.queue.size;axis(&s,id,SDL_GAMEPAD_AXIS_RIGHTX,29000);CHECK(c.queue.size==size);
++ key(&s,SDLK_F8,SDL_SCANCODE_F8,true);CHECK(!s.mirror.panel&&!s.im.suspended);clear(&c);
++ device(&s,id,false);CHECK(c.queue.size==2);CHECK(tail(&c)->type==SC_CONTROL_MSG_TYPE_UHID_DESTROY);CHECK(!SDL_GetGamepadFromID(id));
++ CHECK(SDL_DetachVirtualJoystick(id));clear(&c);
++ for(unsigned i=0;i<24;++i){id=attach();device(&s,id,true);device(&s,id,true);CHECK(c.queue.size==2);device(&s,id,false);CHECK(!SDL_GetGamepadFromID(id));CHECK(SDL_DetachVirtualJoystick(id));clear(&c);}
++ CHECK(sc_controller_flush(&c,SC_TICK_FROM_MS(20)));
++ CHECK(sc_controller_push_msg(&c,&filler));Uint64 before=SDL_GetTicks();CHECK(!sc_controller_flush(&c,SC_TICK_FROM_MS(20)));CHECK(SDL_GetTicks()-before<500);clear(&c);
++ sc_controller_stop(&c);CHECK(!sc_controller_push_msg(&c,&filler));
++ av_frame_free(&frame);s.frame_sink.ops->close(&s.frame_sink);sc_screen_interrupt(&s);sc_screen_join(&s);sc_screen_destroy(&s);sc_controller_destroy(&c);
++ sc_main_thread_destroy();SDL_Quit();
++ printf("actual input pipeline: %u checks PASS; duplicate/hotplug, drift, 5000 axis events, full-queue neutral, focus/pause/F6/F7, key/mouse releases\n",checks);
++ return 0;
++}
 diff --git a/app/tests/test_mirror_latency.c b/app/tests/test_mirror_latency.c
 new file mode 100644
-index 0000000..05e0d44
+index 00000000..05e0d441
 --- /dev/null
 +++ b/app/tests/test_mirror_latency.c
 @@ -0,0 +1,61 @@
@@ -1541,9 +3076,123 @@ index 0000000..05e0d44
 + sc_vecdeque_destroy(&q);
 + printf("latency guard: %d checks PASS; safe IDR boundary only\n",checks);return 0;
 +}
+diff --git a/app/tests/test_mirror_safety.c b/app/tests/test_mirror_safety.c
+new file mode 100644
+index 00000000..42057061
+--- /dev/null
++++ b/app/tests/test_mirror_safety.c
+@@ -0,0 +1,108 @@
++/* LATCHI Mirror 1.1.0, Apache-2.0. Deterministic safety regressions, no phone. */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include "mirror_safety.h"
++#include "hid/hid_gamepad.h"
++#include "util/binary.h"
++static unsigned checks;
++static uint16_t read16le(const uint8_t *p){return (uint16_t)(p[0]|((uint16_t)p[1]<<8));}
++#define CHECK(x) do { ++checks; if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); abort(); } } while (0)
++static struct sc_control_msg report(uint16_t id, uint16_t axis, uint16_t buttons) {
++ struct sc_control_msg msg={.type=SC_CONTROL_MSG_TYPE_UHID_INPUT,
++  .uhid_input={.id=id,.size=15}};
++ sc_write16le(msg.uhid_input.data,axis);
++ sc_write16le(msg.uhid_input.data+12,buttons);return msg;
++}
++static void test_deadzone(void) {
++ for(unsigned zone=0;zone<=30;zone+=2) {
++  CHECK(sc_mirror_filter_axis(0,zone)==0);
++  CHECK(sc_mirror_filter_axis(INT16_MIN,zone)==INT16_MIN);
++  CHECK(sc_mirror_filter_axis(INT16_MAX,zone)==INT16_MAX);
++  CHECK(sc_mirror_filter_axis((int16_t)(32767*zone/100),zone)==0);
++  int16_t last=INT16_MIN;
++  for(int value=INT16_MIN;value<=INT16_MAX;value+=37) {
++   int16_t out=sc_mirror_filter_axis((int16_t)value,zone);
++   CHECK(out>=last);CHECK(value<0?out<=0:out>=0);last=out;
++  }
++ }
++ CHECK(sc_mirror_filter_axis(2000,12)==0);
++ CHECK(sc_mirror_filter_axis(-2500,12)==0);
++ CHECK(sc_mirror_filter_axis(20000,12)>0);
++ CHECK(sc_mirror_filter_axis(-20000,12)<0);
++}
++static void test_hid(void) {
++ struct sc_hid_gamepad h;sc_hid_gamepad_init(&h);
++ struct sc_hid_open open;struct sc_hid_close close;struct sc_hid_input in;
++ CHECK(sc_hid_gamepad_generate_open(&h,&open,23));CHECK(open.hid_id==3);
++ CHECK(!sc_hid_gamepad_generate_open(&h,&open,23));
++ struct sc_gamepad_axis_event a={.gamepad_id=23,.axis=SC_GAMEPAD_AXIS_RIGHTX,.value=24000};
++ CHECK(sc_hid_gamepad_generate_input_from_axis(&h,&in,&a));CHECK(read16le(in.data+4)==56768);
++ struct sc_gamepad_button_event b={.gamepad_id=23,.button=SC_GAMEPAD_BUTTON_SOUTH,.action=SC_ACTION_DOWN};
++ CHECK(sc_hid_gamepad_generate_input_from_button(&h,&in,&b));CHECK(in.data[12]==1);
++ CHECK(sc_hid_gamepad_generate_reset(&h,&in,23));CHECK(in.size==15&&in.hid_id==3);
++ for(unsigned i=0;i<8;i+=2)CHECK(read16le(in.data+i)==32768);
++ for(unsigned i=8;i<15;++i)CHECK(in.data[i]==0);
++ CHECK(!sc_hid_gamepad_generate_reset(&h,&in,999));
++ for(unsigned i=1;i<SC_MAX_GAMEPADS;++i)CHECK(sc_hid_gamepad_generate_open(&h,&open,23+i));
++ CHECK(!sc_hid_gamepad_generate_open(&h,&open,999));
++ CHECK(sc_hid_gamepad_generate_close(&h,&close,23));CHECK(close.hid_id==3);
++ CHECK(sc_hid_gamepad_generate_open(&h,&open,999));CHECK(open.hid_id==3);
++}
++static void test_queue(void) {
++ struct sc_control_msg_queue q=SC_VECDEQUE_INITIALIZER;
++ struct sc_control_msg m=report(3,32768,0);
++ CHECK(!sc_mirror_coalesce_gamepad(&q,&m));CHECK(sc_vecdeque_push(&q,m));
++ // 100,000 alternating full-state axis reports remain <=8 pending reports.
++ for(unsigned i=0;i<100000;++i) {
++  m=report((uint16_t)(3+i%8),(uint16_t)i,0);
++  if(!sc_mirror_coalesce_gamepad(&q,&m))CHECK(sc_vecdeque_push(&q,m));
++  if(i%1000==0)CHECK(q.size<=8);
++ }
++ CHECK(q.size==8);
++ m=report(3,32768,1);CHECK(!sc_mirror_coalesce_gamepad(&q,&m));CHECK(sc_vecdeque_push(&q,m));
++ m=report(3,44000,1);CHECK(sc_mirror_coalesce_gamepad(&q,&m));CHECK(q.size==9);
++ m=report(3,32768,0);CHECK(!sc_mirror_coalesce_gamepad(&q,&m));CHECK(sc_vecdeque_push(&q,m));
++ CHECK(q.size==10); // button-down and button-up edges both retained
++ struct sc_control_msg barrier={.type=SC_CONTROL_MSG_TYPE_UHID_DESTROY,.uhid_destroy={.id=3}};
++ CHECK(sc_vecdeque_push(&q,barrier));CHECK(!sc_mirror_coalesce_gamepad(&q,&m));
++ while(!sc_vecdeque_is_empty(&q))(void)sc_vecdeque_popref(&q);
++ // Wrap the deque origin, then merge only the pending, not already sent, tail.
++ for(unsigned i=0;i<9;++i){m=report(3,(uint16_t)i,0);CHECK(sc_vecdeque_push(&q,m));}
++ for(unsigned i=0;i<8;++i)(void)sc_vecdeque_popref(&q);
++ m=report(3,55000,0);CHECK(sc_mirror_coalesce_gamepad(&q,&m));CHECK(q.size==1);
++ CHECK(read16le(sc_vecdeque_popref(&q)->uhid_input.data)==55000);
++ m=report(1,0,0);CHECK(!sc_mirror_coalesce_gamepad(&q,&m)); // keyboard reports never merge
++ sc_vecdeque_destroy(&q);
++ struct sc_control_msg key={.type=SC_CONTROL_MSG_TYPE_INJECT_KEYCODE,.inject_keycode={.action=AKEY_EVENT_ACTION_UP}};
++ CHECK(!sc_control_msg_is_droppable(&key));key.inject_keycode.action=AKEY_EVENT_ACTION_DOWN;
++ CHECK(!sc_control_msg_is_droppable(&key));key.inject_keycode.repeat=1;CHECK(sc_control_msg_is_droppable(&key));
++ CHECK(!sc_control_msg_is_droppable(&m));
++ m.type=SC_CONTROL_MSG_TYPE_RESET_VIDEO;CHECK(!sc_control_msg_is_droppable(&m));
++ m.type=SC_CONTROL_MSG_TYPE_INJECT_TOUCH_EVENT;m.inject_touch_event.action=AMOTION_EVENT_ACTION_UP;CHECK(!sc_control_msg_is_droppable(&m));
++ m.inject_touch_event.action=AMOTION_EVENT_ACTION_MOVE;CHECK(sc_control_msg_is_droppable(&m));
++}
++static void test_watchdog(void) {
++ struct sc_mirror_watchdog w;sc_mirror_watchdog_init(&w,true,100);
++ CHECK(sc_mirror_watchdog_check(&w,20099,true,false)==SC_MIRROR_RECOVERY_NONE);
++ CHECK(sc_mirror_watchdog_check(&w,20100,true,false)==SC_MIRROR_RECOVERY_RESET);
++ sc_mirror_watchdog_frame(&w,21000);
++ CHECK(sc_mirror_watchdog_check(&w,27000,true,false)==SC_MIRROR_RECOVERY_NONE);
++ CHECK(sc_mirror_watchdog_check(&w,1000000,true,false)==SC_MIRROR_RECOVERY_NONE); // static image is valid
++ CHECK(sc_mirror_watchdog_check(&w,27000,true,true)==SC_MIRROR_RECOVERY_RESET);
++ sc_mirror_watchdog_request(&w,27000);
++ CHECK(sc_mirror_watchdog_check(&w,34999,true,false)==SC_MIRROR_RECOVERY_NONE);
++ CHECK(sc_mirror_watchdog_check(&w,35000,true,false)==SC_MIRROR_RECOVERY_RECONNECT);
++ sc_mirror_watchdog_frame(&w,35001);CHECK(!w.pending);
++ CHECK(sc_mirror_watchdog_check(&w,42000,true,true)==SC_MIRROR_RECOVERY_NONE);
++ CHECK(sc_mirror_watchdog_check(&w,50002,true,true)==SC_MIRROR_RECOVERY_RESET);
++ sc_mirror_watchdog_request(&w,50002);
++ CHECK(sc_mirror_watchdog_check(&w,51000,false,true)==SC_MIRROR_RECOVERY_NONE);CHECK(!w.pending);
++ sc_mirror_watchdog_init(&w,false,0);CHECK(sc_mirror_watchdog_check(&w,200000,true,true)==SC_MIRROR_RECOVERY_NONE);
++ sc_mirror_watchdog_request(&w,200000);CHECK(sc_mirror_watchdog_check(&w,208000,true,false)==SC_MIRROR_RECOVERY_RECONNECT); // explicit F7 still times out
++}
++int main(void) {
++ test_deadzone();test_hid();test_queue();test_watchdog();
++ printf("mirror safety: %u checks PASS; deadzones, duplicate HID, 100000 reports, release edges, wraparound, recovery states\n",checks);
++ return 0;
++}
 diff --git a/app/tests/test_mirror_screen.c b/app/tests/test_mirror_screen.c
 new file mode 100644
-index 0000000..6215a48
+index 00000000..6215a48d
 --- /dev/null
 +++ b/app/tests/test_mirror_screen.c
 @@ -0,0 +1,68 @@

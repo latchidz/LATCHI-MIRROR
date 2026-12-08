@@ -1,3 +1,4 @@
+/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 /* LATCHI Mirror modifications, Apache-2.0. */
 #ifndef SC_MIRROR_CONTROLS_H
 #define SC_MIRROR_CONTROLS_H
@@ -23,6 +24,8 @@ enum sc_mirror_action {
     SC_MIRROR_ACTION_FULLSCREEN,
     SC_MIRROR_ACTION_EXIT_FULLSCREEN,
     SC_MIRROR_ACTION_QUIT,
+    SC_MIRROR_ACTION_RELEASE,
+    SC_MIRROR_ACTION_RECOVER,
 };
 void sc_mirror_controls_init(struct sc_mirror_controls *c, bool persistent);
 void sc_mirror_controls_destroy(struct sc_mirror_controls *c);
