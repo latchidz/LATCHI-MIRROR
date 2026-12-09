@@ -117,7 +117,7 @@ int main(int argc,char **argv) {
  struct sc_decoder_queue queue=SC_VECDEQUE_INITIALIZER;
  for(int i=5;i<40;++i) {
   struct sc_decoder_packet item={.type=SC_DECODER_PACKET_TYPE_AV_PACKET,
-   .mirror_reset=false,.packet=av_packet_clone(packets[i])};CHECK(item.packet);
+   .packet=av_packet_clone(packets[i])};CHECK(item.packet);
   bool ok=sc_vecdeque_push(&queue,item);CHECK(ok);
  }
  CHECK(sc_mirror_h264_is_idr(packets[40]));

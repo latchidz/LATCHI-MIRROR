@@ -52,3 +52,11 @@ No physical phone, Windows/GPU/USB/audio/controller/game test or comparative
 latency measurement was available. Wine's D3D11 creation failed; software and
 OpenGL-fallback paths passed. No all-firmware guarantee, zero latency or claim
 that every freeze/crash is cured. See the sanitized verification summary.
+
+
+## LATCHI Mirror1.2.0 — video restoration after owner stutter report
+
+- Restore decoder.c/h to exact pinned upstream; remove production packet-pruning/flush/forced-worker modifications. Keep the old latency helper only in explicit regression tests.
+- Add actual asynchronous600-frameH.264burst/PTS/pixelCRC regression. Retain input-safety/HUD/fullscreen/geometry/colors changes; no Android server/protocol edits.
+- Launcher defaults now generic/auto, without forced vendor encoder, D3D11renderer, one-second keyframes,40msaudio buffer or synthetic keep-active. Automatic resets/reconnects opt-in only; obsolete1.1performance preferences no longer read.
+- Unmodified official5.0.1comparison engine, localFPSlogs and120actual launcher-parser checks. No universal compatibility/latency claim; hardware testing still required.

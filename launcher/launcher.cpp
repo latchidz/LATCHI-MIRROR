@@ -1,4 +1,4 @@
-// LATCHI Mirror 1.1.0. New code Apache-2.0; native Windows x64 only.
+// LATCHI Mirror 1.2.0. New code Apache-2.0; native Windows x64 only.
 #ifndef UNICODE
 #define UNICODE
 #endif
@@ -18,11 +18,11 @@ namespace {
 constexpr int ID_PROFILE=101, ID_FIT=102, ID_FULLSCREEN=103, ID_AUDIO=104,
  ID_RENDER=105, ID_USB=106, ID_GUARD=107, ID_SERIAL=108, ID_START=110,
  ID_DEMO=111, ID_LOG=112, ID_HELP=113, ID_DEVICE=114, ID_INPUT=115,
- ID_DEADZONE=116, ID_RECOVER=117;
+ ID_DEADZONE=116, ID_RECOVER=117, ID_STOCK=118;
 constexpr unsigned MAX_RETRIES=3;
-const wchar_t *CLASS_NAME=L"LATCHI_Mirror_Launcher_x64_1_1";
+const wchar_t *CLASS_NAME=L"LATCHI_Mirror_Launcher_x64_1_2";
 HWND window,profileBox,fitBox,renderBox,fullBox,audioBox,usbBox,guardBox,
- serialEdit,startButton,demoButton,deviceBox,inputBox,deadzoneBox,recoverBox,statusLabel;
+ serialEdit,startButton,demoButton,stockButton,deviceBox,inputBox,deadzoneBox,recoverBox,statusLabel;
 HBRUSH background;
 HFONT normalFont,headingFont,smallFont;
 HANDLE child=nullptr;
@@ -45,7 +45,7 @@ const Profile profiles[]={
 const int deadzones[]={12,8,18,24,0};
 struct Settings {
  int profile=0,fit=0,renderer=0,input=0,deadzone=12;
- bool full=true,audio=true,usb=true,guard=true,recover=true,oneplus=true;
+ bool full=true,audio=true,usb=true,stats=true,recover=false,oneplus=false,official=false;
  std::wstring serial,encoder;
 };
 Settings active;
@@ -105,7 +105,7 @@ int selection(HWND w,int fallback=0){LRESULT n=SendMessageW(w,CB_GETCURSEL,0,0);
 bool checked(HWND w){return SendMessageW(w,BM_GETCHECK,0,0)==BST_CHECKED;}
 void showError(const std::wstring&message){
  if(headless){appendNote(logPath,"\nLATCHI: headless session failed; open launcher / Journal for details.\n");return;}
- MessageBoxW(window,message.c_str(),L"LATCHI Mirror 1.1.0",MB_OK|MB_ICONWARNING);
+ MessageBoxW(window,message.c_str(),L"LATCHI Mirror 1.2.0",MB_OK|MB_ICONWARNING);
 }
 void targetArgs(std::vector<std::wstring>&a,const Settings&s){
  if(!s.serial.empty()){a.push_back(L"--serial");a.push_back(s.serial);}else if(s.usb)a.push_back(L"--select-usb");
@@ -113,26 +113,28 @@ void targetArgs(std::vector<std::wstring>&a,const Settings&s){
 std::vector<std::wstring> arguments(Settings s){
  if(s.profile<0||s.profile>3)s.profile=0;
  const auto&p=profiles[s.profile];
- std::vector<std::wstring>a={join(baseDir,L"scrcpy.exe"),L"--video-codec=h264",
+ std::vector<std::wstring>a={join(baseDir,s.official?L"scrcpy-official.exe":L"scrcpy.exe"),L"--video-codec=h264",
   std::wstring(L"--max-size=")+p.size,std::wstring(L"--max-fps=")+p.fps,
   std::wstring(L"--video-bit-rate=")+p.bitrate,L"--video-buffer=0",
-  L"--video-codec-options=i-frame-interval=1",L"--no-mipmaps",
-  L"--no-window-aspect-ratio-lock",L"--no-terminal-title",L"--window-title=LATCHI Mirror"};
- a.push_back(s.fit==1?L"--render-fit=cover":s.fit==2?L"--render-fit=stretched":L"--render-fit=letterbox");
+  L"--no-mipmaps",
+  L"--no-window-aspect-ratio-lock",L"--no-terminal-title",
+  s.official?L"--window-title=scrcpy officiel / comparaison":L"--window-title=LATCHI Mirror 1.2.0"};
+ // The original engine has no LATCHI cover/HUD extensions.
+ if(!s.official)a.push_back(s.fit==1?L"--render-fit=cover":s.fit==2?L"--render-fit=stretched":L"--render-fit=letterbox");
  if(s.renderer==1){a.push_back(L"--render-driver=opengl");a.push_back(L"--hwdec=disabled");}
  else if(s.renderer==2){a.push_back(L"--render-driver=software");a.push_back(L"--hwdec=disabled");}
- else{a.push_back(L"--render-driver=direct3d11");a.push_back(s.renderer==3?L"--hwdec=disabled":L"--hwdec=auto");}
+ else if(s.renderer==3||s.renderer==4){a.push_back(L"--render-driver=direct3d11");a.push_back(s.renderer==3?L"--hwdec=disabled":L"--hwdec=auto");}
+ else a.push_back(L"--hwdec=auto"); // Let SDL/upstream select the renderer, do not force D3D11.
  if(s.full)a.push_back(L"--fullscreen");
- if(s.audio)a.push_back(L"--audio-buffer=40");else a.push_back(L"--no-audio");
+ if(!s.audio)a.push_back(L"--no-audio"); // Preserve the official audio defaults.
+ if(s.stats)a.push_back(L"--print-fps");
  if(s.input!=1)a.push_back(L"--no-mouse-hover");
  if(s.input==0)a.push_back(L"--gamepad=uhid");
  else if(s.input==1)a.push_back(L"--no-control");
  else a.push_back(L"--gamepad=disabled");
- if(s.oneplus){
-  // Screen-off capture is firmware-dependent on ColorOS/OxygenOS. Keep it ON.
-  if(s.input!=1){a.push_back(L"--stay-awake");a.push_back(L"--keep-active");}
-  a.push_back(L"--no-clipboard-autosync");
- }
+ // No synthetic keep-active input, forced codec options, screen-off or
+ // vendor encoder by default. The phone/OS chooses its own encoder.
+ a.push_back(L"--no-clipboard-autosync");
  if(!s.encoder.empty())a.push_back(L"--video-encoder="+s.encoder);
  targetArgs(a,s);return a;
 }
@@ -188,8 +190,9 @@ bool run(const std::vector<std::wstring>&args,const std::wstring&output,bool app
  if(child)return false;
  for(const wchar_t*file:{L"scrcpy.exe",L"scrcpy-server",L"SDL3.dll",L"adb.exe"})
   if(!exists(join(baseDir,file))){showError(std::wstring(L"Fichier manquant: ")+file+L"\nExtrayez TOUT le ZIP avant de lancer l'application.");return false;}
- SetEnvironmentVariableW(L"LATCHI_LATENCY_GUARD",active.guard?L"1":L"0");
- SetEnvironmentVariableW(L"LATCHI_AUTO_RECOVER",active.recover?L"1":L"0");
+ // Retire the old catch-up code completely; decoder.c/h are upstream exact.
+ SetEnvironmentVariableW(L"LATCHI_LATENCY_GUARD",L"0");
+ SetEnvironmentVariableW(L"LATCHI_AUTO_RECOVER",active.recover&&!active.official?L"1":L"0");
  SetEnvironmentVariableW(L"LATCHI_GAMEPAD_DEADZONE",std::to_wstring(active.deadzone).c_str());
  SetEnvironmentVariableW(L"ADB",join(baseDir,L"adb.exe").c_str());
  SetEnvironmentVariableW(L"SCRCPY_SERVER_PATH",join(baseDir,L"scrcpy-server").c_str());
@@ -207,11 +210,11 @@ bool run(const std::vector<std::wstring>&args,const std::wstring&output,bool app
 }
 void finish(DWORD code){
  phase=Phase::Idle;KillTimer(window,1);finalCode=code;
- EnableWindow(startButton,TRUE);EnableWindow(demoButton,TRUE);
+ EnableWindow(startButton,TRUE);EnableWindow(demoButton,TRUE);EnableWindow(stockButton,TRUE);
  SetWindowTextW(statusLabel,code?L"Session interrompue : consultez Journal. Aucun changement de ROM requis.":L"Pret / aucune telemetrie / journaux uniquement sur ce PC.");
  if(headless){DestroyWindow(window);return;}
  ShowWindow(window,SW_SHOW);SetForegroundWindow(window);
- if(code)showError(L"La session est interrompue. Les reprises automatiques sont limitees (3 maximum).\n\nGardez le telephone deverrouille et son ecran allume. Verifiez le cable/port USB et l'autorisation RSA.\n\nManette sur le telephone: choisissez 'Telephone / image seule'. Manette sur PC: choisissez UHID.\n\nJournal contient la cause exacte. Ne partagez pas le journal sans masquer les identifiants du telephone.");
+ if(code)showError(L"La session est interrompue. Les reprises automatiques sont limitees (3 maximum).\n\nGardez le telephone deverrouille et son ecran allume. Verifiez le cable/port USB et l'autorisation RSA.\n\nManette sur le telephone: choisissez 'Telephone / image seule'. Manette sur PC: choisissez UHID.\n\nJournal peut aider a identifier la cause; il ne prouve pas un diagnostic. Ne partagez pas le journal sans masquer les identifiants du telephone.");
 }
 bool startRuntime(){
  phase=Phase::Runtime;
@@ -294,10 +297,10 @@ void makeControls(){
  smallFont=CreateFontW(-scale(13),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
  headingFont=CreateFontW(-scale(34),0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
  HWND title=control(L"STATIC",L"LATCHI  Mirror",SS_LEFT,0,28,18,520,47);SendMessageW(title,WM_SETFONT,reinterpret_cast<WPARAM>(headingFont),TRUE);
- label(L"1.1.0 / ONEPLUS + SNAPDRAGON / WINDOWS X64",30,69,532,21,true);
+ label(L"1.2.0 / VIDEO UPSTREAM / USB / WINDOWS X64",30,69,532,21,true);
  label(L"01 / Telephone et performance",28,102,532,23);
- deviceBox=combo(ID_DEVICE,28,131);add(deviceBox,L"OnePlus / Qualcomm - detection du vrai encodeur (CN / Global)");add(deviceBox,L"Android generique - encodeur choisi par le systeme");SendMessageW(deviceBox,CB_SETCURSEL,choice(L"Device",0,2),0);
- profileBox=combo(ID_PROFILE,28,170);for(const auto&p:profiles)add(profileBox,p.name);SendMessageW(profileBox,CB_SETCURSEL,choice(L"Profile",0,4),0);
+ deviceBox=combo(ID_DEVICE,28,131);add(deviceBox,L"Tous constructeurs - encodeur automatique du telephone (conseille)");add(deviceBox,L"Avance Qualcomm - essayer un encodeur reellement annonce");SendMessageW(deviceBox,CB_SETCURSEL,choice(L"DeviceV12",0,2),0);
+ profileBox=combo(ID_PROFILE,28,170);for(const auto&p:profiles)add(profileBox,p.name);SendMessageW(profileBox,CB_SETCURSEL,choice(L"ProfileV12",0,4),0);
  label(L"02 / Manette et protection contre les commandes bloquees",28,216,532,23);
  inputBox=combo(ID_INPUT,28,245);add(inputBox,L"Manette sur PC - USB/Bluetooth PC vers UHID Android");add(inputBox,L"Manette sur le TELEPHONE - image seule, aucun controle PC");add(inputBox,L"Clavier / souris PC uniquement - manette PC desactivee");SendMessageW(inputBox,CB_SETCURSEL,choice(L"InputV11",0,3),0);
  label(L"Zone morte des sticks (anti-derive, sans tampon d'entree)",28,283,532,20,true);
@@ -307,31 +310,39 @@ void makeControls(){
  fullBox=checkbox(L"Plein ecran au demarrage",ID_FULLSCREEN,28,422,280,pref(L"Fullscreen",1)!=0);
  audioBox=checkbox(L"Son du telephone",ID_AUDIO,330,422,230,pref(L"Audio",1)!=0);
  label(L"04 / Compatibilite et reprise",28,465,532,23);
- renderBox=combo(ID_RENDER,28,494);add(renderBox,L"Direct3D 11 + decodage materiel auto (PC faible : essayer ici)");add(renderBox,L"OpenGL + decodage logiciel - compatibilite pilotes");add(renderBox,L"Secours CPU / rendu logiciel - resolution basse conseillee");add(renderBox,L"Direct3D 11 + decodage logiciel - isoler D3D11VA");SendMessageW(renderBox,CB_SETCURSEL,choice(L"Renderer",0,4),0);
- recoverBox=checkbox(L"Recuperation image + reprises limitees (3 maximum)",ID_RECOVER,28,533,532,pref(L"RecoverV11",1)!=0);
- guardBox=checkbox(L"Rattraper le retard uniquement sur une vraie image IDR",ID_GUARD,28,563,532,pref(L"Guard",1)!=0);
+ renderBox=combo(ID_RENDER,28,494);add(renderBox,L"Auto officiel - rendu et decodage choisis comme scrcpy");add(renderBox,L"OpenGL + decodage logiciel - comparer les pilotes");add(renderBox,L"Secours CPU complet - lent, dernier recours seulement");add(renderBox,L"Direct3D 11 + decodage logiciel - isoler D3D11VA");add(renderBox,L"Direct3D 11 + decodage materiel auto - choix explicite");SendMessageW(renderBox,CB_SETCURSEL,choice(L"RendererV12",0,5),0);
+ recoverBox=checkbox(L"Avance : reprise automatique (desactivee par defaut)",ID_RECOVER,28,533,532,pref(L"RecoverV12",0)!=0);
+ guardBox=checkbox(L"FPS dans le journal local (sans envoi ni capture)",ID_GUARD,28,563,532,pref(L"StatsV12",1)!=0);
  usbBox=checkbox(L"USB uniquement (recommande pour jouer)",ID_USB,28,593,532,pref(L"USB",1)!=0);
  label(L"Serie ADB facultative (aucun shell, ne pas saisir de commande)",28,630,532,20,true);
  serialEdit=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_BORDER|WS_TABSTOP,ID_SERIAL,28,655,532,28);SendMessageW(serialEdit,EM_SETLIMITTEXT,200,0);
  startButton=control(L"BUTTON",L"DEMARRER",BS_DEFPUSHBUTTON|WS_TABSTOP,ID_START,28,702,260,42);
  demoButton=control(L"BUTTON",L"Apercu hors ligne",WS_TABSTOP,ID_DEMO,300,702,260,42);
- control(L"BUTTON",L"Journal",WS_TABSTOP,ID_LOG,28,758,108,29);control(L"BUTTON",L"Guide",WS_TABSTOP,ID_HELP,148,758,108,29);
+ control(L"BUTTON",L"Journal",WS_TABSTOP,ID_LOG,28,758,92,29);control(L"BUTTON",L"Guide",WS_TABSTOP,ID_HELP,130,758,82,29);
+ stockButton=control(L"BUTTON",L"Comparer avec scrcpy officiel",WS_TABSTOP,ID_STOCK,224,758,336,29);
  label(L"F6 liberer / F7 image / F8 couleurs / F9 format / F11 plein ecran",28,805,540,20,true);
  statusLabel=control(L"STATIC",L"Telephone deverrouille, ecran allume. Pas de latence zero garantie.",SS_LEFT,0,28,833,532,35);SendMessageW(statusLabel,WM_SETFONT,reinterpret_cast<WPARAM>(smallFont),TRUE);
 }
-void start(bool demo){
+void start(bool demo,bool official=false){
  if(phase!=Phase::Idle)return;
  active.profile=selection(profileBox);active.fit=selection(fitBox);active.renderer=selection(renderBox);
- active.input=selection(inputBox);active.deadzone=deadzones[selection(deadzoneBox)];active.oneplus=selection(deviceBox)==0;
- active.full=checked(fullBox);active.audio=checked(audioBox);active.usb=checked(usbBox);active.guard=checked(guardBox);active.recover=checked(recoverBox);
+ active.input=selection(inputBox);active.deadzone=deadzones[selection(deadzoneBox)];active.oneplus=selection(deviceBox)==1;active.official=official;
+ active.full=checked(fullBox);active.audio=checked(audioBox);active.usb=checked(usbBox);active.stats=checked(guardBox);active.recover=!official&&checked(recoverBox);
  wchar_t serial[201];GetWindowTextW(serialEdit,serial,201);active.serial=serial;active.encoder.clear();
- savePref(L"Profile",active.profile);savePref(L"Fit",active.fit);savePref(L"Renderer",active.renderer);savePref(L"Device",selection(deviceBox));
- savePref(L"InputV11",active.input);savePref(L"DeadzoneV11",selection(deadzoneBox));savePref(L"RecoverV11",active.recover);
- savePref(L"Fullscreen",active.full);savePref(L"Audio",active.audio);savePref(L"USB",active.usb);savePref(L"Guard",active.guard);
+ // New performance keys deliberately ignore1.1 forced/CPU fallback prefs.
+ savePref(L"ProfileV12",active.profile);savePref(L"Fit",active.fit);savePref(L"RendererV12",active.renderer);savePref(L"DeviceV12",selection(deviceBox));
+ savePref(L"InputV11",active.input);savePref(L"DeadzoneV11",selection(deadzoneBox));savePref(L"RecoverV12",checked(recoverBox));
+ savePref(L"Fullscreen",active.full);savePref(L"Audio",active.audio);savePref(L"USB",active.usb);savePref(L"StatsV12",active.stats);
  retryCount=0;detectedEncoders.clear();demonstration=demo;
- EnableWindow(startButton,FALSE);EnableWindow(demoButton,FALSE);
- writeUtf8(logPath,L"LATCHI Mirror 1.1.0 / local session diagnostic. May identify your device.\r\n");
- if(!demo&&active.oneplus){
+ EnableWindow(startButton,FALSE);EnableWindow(demoButton,FALSE);EnableWindow(stockButton,FALSE);
+ writeUtf8(logPath,L"LATCHI Mirror 1.2.0 / local-only diagnostic, may identify the device.\r\n"
+  L"USB selection is the default; no internet is needed for USB mirroring.\r\n"
+  L"Decoder: official unmodified queue, no packet pruning, no forced slice workers.\r\n");
+ appendNote(logPath,std::string("Engine=")+(official?"official original5.0.1":"LATCHI1.2.0")+
+  " profile="+std::to_string(active.profile)+" renderer="+std::to_string(active.renderer)+
+  " encoder="+(active.oneplus?"explicit Qualcomm discovery":"Android default")+
+  " automatic-recovery="+(active.recover?"enabled":"off")+"\n");
+ if(!demo&&!official&&active.oneplus){
   std::vector<std::wstring>a={join(baseDir,L"scrcpy.exe"),L"--list-encoders",L"--no-audio",L"--no-terminal-title"};targetArgs(a,active);
   phase=Phase::Probe;SetWindowTextW(statusLabel,L"Detection des encodeurs du telephone... acceptez l'autorisation RSA.");
   if(!run(a,probePath,false)){finish(1);return;}
@@ -345,6 +356,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
   switch(LOWORD(wp)){
    case ID_START:start(false);return 0;
    case ID_DEMO:start(true);return 0;
+   case ID_STOCK:start(false,true);return 0;
    case ID_LOG:if(!exists(logPath))writeUtf8(logPath,L"Aucune session demarree.\r\n");ShellExecuteW(h,L"open",L"notepad.exe",quote(logPath).c_str(),nullptr,SW_SHOW);return 0;
    case ID_HELP:ShellExecuteW(h,L"open",join(baseDir,L"START-HERE.html").c_str(),nullptr,baseDir.c_str(),SW_SHOW);return 0;
    case ID_PROFILE:if(HIWORD(wp)==CBN_SELCHANGE)SendMessageW(audioBox,BM_SETCHECK,profiles[selection(profileBox)].audio?BST_CHECKED:BST_UNCHECKED,0);return 0;
@@ -359,14 +371,30 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
  }
  return DefWindowProcW(h,msg,wp,lp);
 }
+int exportCommands(const std::wstring&path){
+ std::wstring json=L"[";bool first=true;
+ auto js=[](const std::wstring&s){std::wstring out=L"\"";for(wchar_t c:s){if(c==L'\\'||c==L'\"')out+=L'\\';out+=c;}return out+L"\"";};
+ for(int stock=0;stock<2;++stock)for(int p=0;p<4;++p)for(int renderer=0;renderer<5;++renderer)for(int input=0;input<3;++input){
+  Settings s;s.official=stock!=0;s.profile=p;s.renderer=renderer;s.input=input;s.audio=profiles[p].audio;
+  if(!first){json+=L",";}
+  first=false;json+=L"[";
+  auto args=arguments(s);for(size_t i=0;i<args.size();++i){if(i)json+=L",";json+=js(args[i]);}json+=L"]";
+ }
+ return writeUtf8(path,json+L"]\n")?0:1;
+}
 int selfTest(const std::wstring&path){
  int failed=0,tests=0;auto check=[&](bool ok){++tests;if(!ok)++failed;};
- for(int p=0;p<4;++p)for(int renderer=0;renderer<4;++renderer)for(int input=0;input<3;++input){
+ for(int p=0;p<4;++p)for(int renderer=0;renderer<5;++renderer)for(int input=0;input<3;++input){
   Settings s;s.profile=p;s.renderer=renderer;s.input=input;
   auto cmd=command(arguments(s));
   check(cmd.find(L"--video-buffer=0")!=std::wstring::npos);check(cmd.find(L"--video-codec=h264")!=std::wstring::npos);
   check(cmd.find(L"--fullscreen")!=std::wstring::npos);check(cmd.find(L"--select-usb")!=std::wstring::npos);
-  check(cmd.find(L"--turn-screen-off")==std::wstring::npos);check((cmd.find(L"--stay-awake")!=std::wstring::npos)==(input!=1));
+  check(cmd.find(L"--turn-screen-off")==std::wstring::npos);check(cmd.find(L"--stay-awake")==std::wstring::npos);
+  check(cmd.find(L"--keep-active")==std::wstring::npos);check(cmd.find(L"--video-codec-options=")==std::wstring::npos);
+  check(cmd.find(L"--audio-buffer=")==std::wstring::npos);check(cmd.find(L"--video-encoder=")==std::wstring::npos);
+  check((cmd.find(L"--render-driver=")==std::wstring::npos)==(renderer==0));
+  s.official=true;auto stockCmd=command(arguments(s));
+  check(stockCmd.find(L"scrcpy-official.exe")!=std::wstring::npos);check(stockCmd.find(L"--render-fit=")==std::wstring::npos);
   check((cmd.find(L"--gamepad=uhid")!=std::wstring::npos)==(input==0));check((cmd.find(L"--no-control")!=std::wstring::npos)==(input==1));
  }
  std::vector<std::wstring> tricky={L"C:\\a folder\\app.exe",L"",L"a b",L"quote\"test",L"C:\\trailing\\",L"phone; & not-a-shell",L"مسار عربي"};
@@ -385,18 +413,21 @@ int selfTest(const std::wstring&path){
  check(!retryable(1,"SecurityException: INJECT_EVENTS",0,true));check(retryable(1,"Decoder error",0,true));check(retryable(0xC0000005UL,"",0,true));
  Settings s;s.serial=L"ABC 123";s.fit=1;check(command(arguments(s)).find(L"--select-usb")==std::wstring::npos);check(command(arguments(s)).find(L"--render-fit=cover")!=std::wstring::npos);
  applyFallback(s,1,enc);check(s.renderer==3);applyFallback(s,2,enc);check(s.renderer==1&&s.encoder==enc[1]);applyFallback(s,3,enc);check(s.renderer==2&&s.profile==1&&s.encoder.empty());
+ Settings defaults;check(!defaults.recover&&!defaults.oneplus&&!defaults.official&&defaults.stats);
+ check(command(arguments(defaults)).find(L"--render-driver=")==std::wstring::npos);
  check(sizeof(void*)==8);
- std::wstring json=L"{\"launcher\":\"LATCHI Mirror 1.1.0\",\"arch\":\"x64\",\"checks\":"+std::to_wstring(tests)+L",\"failures\":"+std::to_wstring(failed)+L"}\n";
+ std::wstring json=L"{\"launcher\":\"LATCHI Mirror 1.2.0\",\"arch\":\"x64\",\"checks\":"+std::to_wstring(tests)+L",\"failures\":"+std::to_wstring(failed)+L"}\n";
  return writeUtf8(path,json)&&!failed?0:1;
 }
 }
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
  initializePaths();int argc=0;wchar_t**argv=CommandLineToArgvW(GetCommandLineW(),&argc);
- int chosen=choice(L"Profile",0,4),chosenInput=choice(L"InputV11",0,3),chosenRenderer=choice(L"Renderer",0,4);
- bool generic=false,noRecovery=false;
+ int chosen=choice(L"ProfileV12",0,4),chosenInput=choice(L"InputV11",0,3),chosenRenderer=choice(L"RendererV12",0,5);
+ bool generic=false,qualcomm=false,noRecovery=false,enableRecovery=false,stock=false;
  for(int i=1;i<argc;++i){std::wstring arg=argv[i];
   if(arg.rfind(L"--self-test=",0)==0){int code=selfTest(arg.substr(12));LocalFree(argv);return code;}
+  if(arg.rfind(L"--export-test-commands=",0)==0){int code=exportCommands(arg.substr(23));LocalFree(argv);return code;}
   if(arg==L"--quick")headless=true;
   if(arg==L"--profile=fast")chosen=0;
   if(arg==L"--profile=lite")chosen=1;
@@ -409,6 +440,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
   if(arg==L"--renderer=opengl")chosenRenderer=1;
   if(arg==L"--renderer=software")chosenRenderer=2;
   if(arg==L"--renderer=d3d-software")chosenRenderer=3;
+  if(arg==L"--renderer=d3d-auto")chosenRenderer=4;
+  if(arg==L"--stock")stock=true;
+  if(arg==L"--qualcomm")qualcomm=true;
+  if(arg==L"--recover")enableRecovery=true;
   if(arg==L"--generic")generic=true;
   if(arg==L"--no-recover")noRecovery=true;
   if(arg.rfind(L"--test-runtime=",0)==0){std::wstring output=arg.substr(15);bool ok=run({join(baseDir,L"scrcpy.exe"),L"--version"},output,false);DWORD code=1;
@@ -425,12 +460,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
  if(!RegisterClassExW(&wc))return 1;
  RECT r={0,0,scale(590),scale(884)};AdjustWindowRectEx(&r,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,FALSE,0);
  int x=(GetSystemMetrics(SM_CXSCREEN)-(r.right-r.left))/2,y=(GetSystemMetrics(SM_CYSCREEN)-(r.bottom-r.top))/2;
- HWND h=CreateWindowExW(0,CLASS_NAME,L"LATCHI Mirror 1.1.0 - OnePlus / Windows x64",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,x,y,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+ HWND h=CreateWindowExW(0,CLASS_NAME,L"LATCHI Mirror 1.2.0 - USB / Windows x64",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,x,y,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
  if(!h)return 1;
  SendMessageW(profileBox,CB_SETCURSEL,chosen,0);SendMessageW(inputBox,CB_SETCURSEL,chosenInput,0);SendMessageW(renderBox,CB_SETCURSEL,chosenRenderer,0);
- if(generic)SendMessageW(deviceBox,CB_SETCURSEL,1,0);
+ if(generic)SendMessageW(deviceBox,CB_SETCURSEL,0,0);
+ if(qualcomm)SendMessageW(deviceBox,CB_SETCURSEL,1,0);
+ if(enableRecovery)SendMessageW(recoverBox,BM_SETCHECK,BST_CHECKED,0);
  if(noRecovery)SendMessageW(recoverBox,BM_SETCHECK,BST_UNCHECKED,0);
- if(headless){SendMessageW(audioBox,BM_SETCHECK,profiles[chosen].audio?BST_CHECKED:BST_UNCHECKED,0);start(false);}
+ if(headless){SendMessageW(audioBox,BM_SETCHECK,profiles[chosen].audio?BST_CHECKED:BST_UNCHECKED,0);start(false,stock);}
  else{ShowWindow(h,show);UpdateWindow(h);}
  MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){if(!IsDialogMessageW(h,&m)){TranslateMessage(&m);DispatchMessageW(&m);}}
  DeleteObject(normalFont);DeleteObject(headingFont);DeleteObject(smallFont);DeleteObject(background);return static_cast<int>(m.wParam);

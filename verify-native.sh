@@ -28,3 +28,11 @@ gcc -std=gnu11 -O0 -g -D_GNU_SOURCE -I "$BUILD/app" -I "$ROOT/scrcpy/app/src" \
     -lm -o "$CACHE/verification/test_input_native"
 SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software \
     SCRCPY_ICON_DIR="$ROOT/scrcpy/app/data" "$CACHE/verification/test_input_native"
+
+gcc -std=gnu11 -O0 -g -D_GNU_SOURCE -I "$BUILD/app" -I "$ROOT/scrcpy/app/src" \
+    $(pkg-config --cflags sdl3 libavformat libavcodec libavutil libswresample libusb-1.0) \
+    "$ROOT/scrcpy/app/tests/test_mirror_decoder.c" "${objects[@]}" \
+    $(pkg-config --libs sdl3 libavformat libavcodec libavutil libswresample libusb-1.0) \
+    -lm -o "$CACHE/verification/test_decoder_native"
+LATCHI_LATENCY_GUARD=1 "$CACHE/verification/test_decoder_native" \
+    "$ROOT/scrcpy/app/tests/fixtures/latchi-h264-recovery.bin"

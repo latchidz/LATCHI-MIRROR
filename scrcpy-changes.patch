@@ -1,9 +1,9 @@
 diff --git a/LATCHI-CHANGES.md b/LATCHI-CHANGES.md
 new file mode 100644
-index 00000000..a277a08e
+index 00000000..acf85327
 --- /dev/null
 +++ b/LATCHI-CHANGES.md
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,62 @@
 +# LATCHI Mirror 1.1.0 modification notice
 +
 +Independent modified distribution, **not an official or endorsed Genymobile,
@@ -58,24 +58,31 @@ index 00000000..a277a08e
 +latency measurement was available. Wine's D3D11 creation failed; software and
 +OpenGL-fallback paths passed. No all-firmware guarantee, zero latency or claim
 +that every freeze/crash is cured. See the sanitized verification summary.
++
++
++## LATCHI Mirror1.2.0 — video restoration after owner stutter report
++
++- Restore decoder.c/h to exact pinned upstream; remove production packet-pruning/flush/forced-worker modifications. Keep the old latency helper only in explicit regression tests.
++- Add actual asynchronous600-frameH.264burst/PTS/pixelCRC regression. Retain input-safety/HUD/fullscreen/geometry/colors changes; no Android server/protocol edits.
++- Launcher defaults now generic/auto, without forced vendor encoder, D3D11renderer, one-second keyframes,40msaudio buffer or synthetic keep-active. Automatic resets/reconnects opt-in only; obsolete1.1performance preferences no longer read.
++- Unmodified official5.0.1comparison engine, localFPSlogs and120actual launcher-parser checks. No universal compatibility/latency claim; hardware testing still required.
 diff --git a/app/meson.build b/app/meson.build
-index 1c2021a8..e8b28ed2 100644
+index 1c2021a8..35057d99 100644
 --- a/app/meson.build
 +++ b/app/meson.build
-@@ -1,5 +1,12 @@
+@@ -1,5 +1,11 @@
 +# LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md.
  src = [
      'src/main.c',
 +    'src/mirror_geometry.c',
 +    'src/mirror_controls.c',
-+    'src/mirror_latency.c',
 +    'src/mirror_safety.c',
 +    'src/mirror_demo.c',
 +    'src/mirror_renderer.c',
      'src/adb/adb.c',
      'src/adb/adb_device.c',
      'src/adb/adb_parser.c',
-@@ -150,6 +157,9 @@ dependencies = [
+@@ -150,6 +156,9 @@ dependencies = [
      dependency('sdl3', version: '>= 3.2.0', static: static),
  ]
  
@@ -85,7 +92,7 @@ index 1c2021a8..e8b28ed2 100644
  if v4l2_support
      dependencies += dependency('libavdevice', static: static)
  endif
-@@ -269,6 +279,29 @@ endif
+@@ -269,6 +278,29 @@ endif
  # do not build tests in release (assertions would not be executed at all)
  if get_option('buildtype') == 'debug'
      tests = [
@@ -116,11 +123,11 @@ index 1c2021a8..e8b28ed2 100644
              'tests/test_adb_parser.c',
              'src/adb/adb_device.c',
 diff --git a/app/scrcpy-windows.rc b/app/scrcpy-windows.rc
-index a7a5c87e..23f8aeb6 100644
+index a7a5c87e..296bedad 100644
 --- a/app/scrcpy-windows.rc
 +++ b/app/scrcpy-windows.rc
 @@ -1,3 +1,4 @@
-+/* LATCHI Mirror 1.1.0: modified distribution; see LATCHI-CHANGES.md. */
++/* LATCHI Mirror 1.2.0: modified distribution; see LATCHI-CHANGES.md. */
  #include <winuser.h>
  
  0 ICON "data/icon.ico"
@@ -136,7 +143,7 @@ index a7a5c87e..23f8aeb6 100644
 -      VALUE "ProductName", "scrcpy"
 -      VALUE "ProductVersion", "5.0.1"
 +      VALUE "ProductName", "LATCHI Mirror (scrcpy-based)"
-+      VALUE "ProductVersion", "1.1.0 (scrcpy 5.0.1)"
++      VALUE "ProductVersion", "1.2.0 (scrcpy 5.0.1)"
      END
    END
    BLOCK "VarFileInfo"
@@ -344,113 +351,6 @@ index 88888256..b093e3e3 100644
 +/* LATCHI: wait at most timeout for queued controls, including neutral reports. */
 +bool sc_controller_flush(struct sc_controller *controller, sc_tick timeout);
  #endif
-diff --git a/app/src/decoder.c b/app/src/decoder.c
-index f0ba7aca..ff974a96 100644
---- a/app/src/decoder.c
-+++ b/app/src/decoder.c
-@@ -1,3 +1,4 @@
-+/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
- #include "decoder.h"
- 
- #include <errno.h>
-@@ -7,6 +8,7 @@
- #include <libavutil/error.h>
- 
- #include "util/log.h"
-+#include "mirror_latency.h"
- 
- /** Downcast packet_sink to decoder */
- #define DOWNCAST(SINK) container_of(SINK, struct sc_decoder, packet_sink)
-@@ -29,6 +31,13 @@ sc_decoder_create_context(const char *decoder_name, const AVCodec *codec,
-     }
- 
-     ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
-+    if (params->codec_type == AVMEDIA_TYPE_VIDEO) {
-+        // LATCHI: slice workers can help throughput without frame-thread delay.
-+        // Hardware decoding still follows the upstream auto/fallback path.
-+        int cores = SDL_GetNumLogicalCPUCores();
-+        ctx->thread_type = FF_THREAD_SLICE;
-+        ctx->thread_count = cores >= 8 ? 4 : cores >= 2 ? 2 : 1;
-+    }
- 
-     if (copy_opaque) {
-         // Propagate AVPacket.opaque_ref (the recv_date) to the decoded AVFrame
-@@ -299,6 +308,10 @@ sc_decoder_decode(struct sc_decoder *decoder) {
- 
-         enum sc_sink_result result;
-         if (dp.type == SC_DECODER_PACKET_TYPE_AV_PACKET) {
-+            if (dp.mirror_reset) {
-+                // Never call this concurrently from the producer/UI thread.
-+                avcodec_flush_buffers(decoder->ctx);
-+            }
-             result = sc_decoder_process_packet(decoder, dp.packet);
-             av_packet_free(&dp.packet);
-         } else {
-@@ -400,6 +413,14 @@ sc_decoder_push(struct sc_decoder *decoder, const AVPacket *packet) {
-         return SC_SINK_KO;
-     }
- 
-+    size_t caught_up = sc_mirror_latency_prune(&decoder->queue,
-+        decoder->mirror_latency_guard,
-+        decoder->params->codec_type == AVMEDIA_TYPE_VIDEO
-+            && decoder->params->codec_id == AV_CODEC_ID_H264, p);
-+    if (caught_up) {
-+        LOGD("LATCHI: released %u stale packets at a fresh H.264 keyframe",
-+             (unsigned) caught_up);
-+    }
-     struct sc_decoder_packet *dp =
-         sc_vecdeque_push_uninitialized(&decoder->queue);
-     if (!dp) {
-@@ -410,6 +431,7 @@ sc_decoder_push(struct sc_decoder *decoder, const AVPacket *packet) {
-     }
- 
-     dp->type = SC_DECODER_PACKET_TYPE_AV_PACKET;
-+    dp->mirror_reset = caught_up != 0;
-     dp->packet = p;
- 
-     sc_cond_signal(&decoder->cond);
-@@ -438,6 +460,7 @@ sc_decoder_push_session(struct sc_decoder *decoder,
-     }
- 
-     dp->type = SC_DECODER_PACKET_TYPE_SESSION;
-+    dp->mirror_reset = false;
-     dp->session = *session;
- 
-     sc_cond_signal(&decoder->cond);
-@@ -494,6 +517,8 @@ sc_decoder_init(struct sc_decoder *decoder, const char *name,
- 
-     decoder->hwdec = hwdec;
-     decoder->copy_opaque = copy_opaque;
-+    const char *guard = getenv("LATCHI_LATENCY_GUARD");
-+    decoder->mirror_latency_guard = !guard || strcmp(guard, "0");
- 
-     sc_vecdeque_init(&decoder->queue);
-     decoder->stopped = false;
-diff --git a/app/src/decoder.h b/app/src/decoder.h
-index 7d199086..f6e4b9b1 100644
---- a/app/src/decoder.h
-+++ b/app/src/decoder.h
-@@ -1,3 +1,4 @@
-+/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
- #ifndef SC_DECODER_H
- #define SC_DECODER_H
- 
-@@ -19,6 +20,7 @@ enum sc_decoder_packet_type {
- 
- struct sc_decoder_packet {
-     enum sc_decoder_packet_type type;
-+    bool mirror_reset; // flush only on the decoding thread, at a fresh keyframe
-     union {
-         struct sc_stream_session session;
-         AVPacket *packet;
-@@ -33,6 +35,7 @@ struct sc_decoder {
- 
-     const char *name; // must be statically allocated (e.g. a string literal)
-     bool copy_opaque;
-+    bool mirror_latency_guard;
- 
-     struct sc_hwdec *hwdec; // optional, only for video
- 
 diff --git a/app/src/events.h b/app/src/events.h
 index 9f42e29f..664372b1 100644
 --- a/app/src/events.h
@@ -960,12 +860,12 @@ index c986cbc5..a7170d09 100644
 +void sc_input_manager_sync_gamepads(struct sc_input_manager *im);
  #endif
 diff --git a/app/src/main.c b/app/src/main.c
-index 89d78299..63009877 100644
+index 89d78299..62372ddd 100644
 --- a/app/src/main.c
 +++ b/app/src/main.c
 @@ -1,7 +1,10 @@
-+/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
-+/* LATCHI Mirror 1.1.0: modified distribution; see LATCHI-CHANGES.md. */
++/* LATCHI Mirror 1.2.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
++/* LATCHI Mirror 1.2.0: modified distribution; see LATCHI-CHANGES.md. */
  #include "common.h"
  
  #include <stdbool.h>
@@ -990,7 +890,7 @@ index 89d78299..63009877 100644
 +                    || !strcmp(argv[1], "--mirror-self-test"))) {
 +        return sc_mirror_demo(argc, argv);
 +    }
-+    printf("LATCHI Mirror 1.1.0 x64 / modified scrcpy client\n");
++    printf("LATCHI Mirror 1.2.0 x64 / modified scrcpy client\n");
      printf("scrcpy " SCRCPY_VERSION
             " <https://github.com/Genymobile/scrcpy>\n");
  
@@ -1708,10 +1608,10 @@ index 00000000..a4a67af0
 +}
 diff --git a/app/src/mirror_latency.h b/app/src/mirror_latency.h
 new file mode 100644
-index 00000000..7b7791fd
+index 00000000..6df39b72
 --- /dev/null
 +++ b/app/src/mirror_latency.h
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,18 @@
 +/* LATCHI Mirror modifications, Apache-2.0. */
 +#ifndef SC_MIRROR_LATENCY_H
 +#define SC_MIRROR_LATENCY_H
@@ -1720,7 +1620,8 @@ index 00000000..7b7791fd
 +#include <libavcodec/packet.h>
 +struct sc_decoder_queue;
 +bool sc_mirror_h264_is_idr(const AVPacket *packet);
-+/* Caller holds the decoder mutex. Never removes dependent packets mid-GOP,
++/* ARCHIVED REGRESSION UTILITY ONLY: not linked into the1.2.0 client.
++ * Caller holds the decoder mutex. Never removes dependent packets mid-GOP,
 + * never crosses a pending resize/session marker, and never touches audio.
 + * Returns the number of stale H.264 packets released at a new keyframe.
 + * This is catch-up, not a promise of a hard queue bound or zero latency.
@@ -2641,7 +2542,7 @@ literal 0
 HcmV?d00001
 
 diff --git a/app/tests/test_cli.c b/app/tests/test_cli.c
-index de605cb9..c6992624 100644
+index de605cb9..29f87b53 100644
 --- a/app/tests/test_cli.c
 +++ b/app/tests/test_cli.c
 @@ -1,3 +1,4 @@
@@ -2649,7 +2550,7 @@ index de605cb9..c6992624 100644
  #include "common.h"
  
  #include <assert.h>
-@@ -149,6 +150,32 @@ static void test_parse_shortcut_mods(void) {
+@@ -149,6 +150,34 @@ static void test_parse_shortcut_mods(void) {
      assert(!ok);
  }
  
@@ -2662,14 +2563,16 @@ index de605cb9..c6992624 100644
 +            struct scrcpy_cli_args args = {.opts = scrcpy_options_default};
 +            char *av[] = {"scrcpy", "--video-codec=h264", "--max-size",
 +                (char *) sizes[i], "--max-fps=60", "--video-bit-rate=4M",
-+                "--video-buffer=0", "--video-codec-options=i-frame-interval=1",
++                "--video-buffer=0", "--print-fps",
 +                "--no-mipmaps", "--no-window-aspect-ratio-lock",
 +                "--no-terminal-title", "--window-title=LATCHI Mirror",
-+                "--render-fit", (char *) fits[j], "--render-driver=direct3d11",
-+                "--hwdec=auto", "--fullscreen", "--audio-buffer=40", "--select-usb"};
++                "--render-fit", (char *) fits[j],
++                "--hwdec=auto", "--fullscreen", "--select-usb"};
 +            bool ok = scrcpy_parse_args(&args, ARRAY_LEN(av), av);
 +            assert(ok);
 +            assert(args.opts.video_buffer == 0);
++            assert(!args.opts.video_encoder && !args.opts.video_codec_options);
++            assert(!args.opts.render_driver);
 +            assert(args.opts.fullscreen && !args.opts.mipmaps);
 +            assert(args.opts.select_usb);
 +            assert(args.opts.video_codec == SC_CODEC_H264);
@@ -2682,13 +2585,160 @@ index de605cb9..c6992624 100644
  int main(int argc, char *argv[]) {
      (void) argc;
      (void) argv;
-@@ -158,5 +185,6 @@ int main(int argc, char *argv[]) {
+@@ -158,5 +187,6 @@ int main(int argc, char *argv[]) {
      test_options();
      test_options2();
      test_parse_shortcut_mods();
 +    test_mirror_launch_profiles();
      return 0;
  }
+diff --git a/app/tests/test_mirror_decoder.c b/app/tests/test_mirror_decoder.c
+new file mode 100644
+index 00000000..bd19c05a
+--- /dev/null
++++ b/app/tests/test_mirror_decoder.c
+@@ -0,0 +1,141 @@
++/* LATCHI Mirror1.2.0, Apache-2.0.
++ * Regression through the ACTUAL asynchronous decoder, not the pruning helper.
++ * Feed the same H.264 GOPs in a deliberately blocked/bursty producer case and
++ * compare every decoded pixel CRC and PTS with a sequential FFmpeg reference.
++ * This is NOT a phone/USB/latency benchmark. --legacy demonstrates the retired
++ *1.1 decoder's intentional packet loss when its queue is artificially behind.
++ */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <SDL3/SDL.h>
++#include <libavutil/crc.h>
++#include "decoder.h"
++
++#define FRAMES 60
++#define REPEATS 10
++#define TOTAL (FRAMES * REPEATS)
++static unsigned checks;
++#define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAILED line %d: %s\n",__LINE__,#x); abort(); } ++checks; } while(0)
++static AVPacket *packets[FRAMES];
++static uint32_t reference[FRAMES];
++static SDL_AtomicInt entered, gate, count, ended;
++static bool success;
++struct sink {
++    struct sc_frame_sink base;
++    int64_t pts[TOTAL];
++    uint32_t crcs[TOTAL];
++    bool wrong_format, opened, closed;
++};
++static uint32_t crc_frame(const AVFrame *f) {
++    const AVCRC *table=av_crc_get_table(AV_CRC_32_IEEE);
++    uint32_t crc=0;
++    for(int p=0;p<3;++p) {
++        int w=p?f->width/2:f->width, h=p?f->height/2:f->height;
++        for(int y=0;y<h;++y)crc=av_crc(table,crc,f->data[p]+y*f->linesize[p],w);
++    }
++    return crc;
++}
++static uint32_t read_u32(FILE *f) {
++    uint8_t b[4];CHECK(fread(b,1,4,f)==4);
++    return (uint32_t)b[0]|((uint32_t)b[1]<<8)|((uint32_t)b[2]<<16)|((uint32_t)b[3]<<24);
++}
++static void load(const char *path) {
++    FILE *f=fopen(path,"rb");CHECK(f);char magic[8];CHECK(fread(magic,1,8,f)==8);
++    CHECK(!memcmp(magic,"LMH26401",8));CHECK(read_u32(f)==FRAMES);
++    for(int i=0;i<FRAMES;++i) {
++        uint32_t flags=read_u32(f),size=read_u32(f);CHECK(size&&size<5*1024*1024);
++        AVPacket *p=av_packet_alloc();CHECK(p);CHECK(av_new_packet(p,size)>=0);
++        CHECK(fread(p->data,1,size,f)==size);
++        p->flags=flags;p->pts=p->dts=i;p->duration=1;packets[i]=p;
++    }
++    CHECK(fgetc(f)==EOF);fclose(f);
++}
++static bool sink_open(struct sc_frame_sink *base,const AVCodecContext *ctx,
++                       const struct sc_stream_session *session) {
++    struct sink *s=container_of(base,struct sink,base);
++    s->opened=ctx->codec_id==AV_CODEC_ID_H264&&session
++           &&session->video.width==160&&session->video.height==96;
++    return s->opened;
++}
++static void sink_close(struct sc_frame_sink *base) {
++    struct sink *s=container_of(base,struct sink,base);s->closed=true;
++}
++static enum sc_sink_result sink_push(struct sc_frame_sink *base,const AVFrame *f) {
++    struct sink *s=container_of(base,struct sink,base);
++    int n=SDL_GetAtomicInt(&count);
++    if(n==0) {
++        SDL_SetAtomicInt(&entered,1);
++        while(!SDL_GetAtomicInt(&gate))SDL_Delay(1);
++    }
++    if(n>=TOTAL||f->format!=AV_PIX_FMT_YUV420P||f->width!=160||f->height!=96) {
++        s->wrong_format=true;return SC_SINK_KO;
++    }
++    s->pts[n]=f->pts;s->crcs[n]=crc_frame(f);
++    SDL_SetAtomicInt(&count,n+1);
++    return SC_SINK_OK;
++}
++static void on_ended(struct sc_decoder *decoder,bool ok,void *userdata) {
++    (void)decoder;(void)userdata;success=ok;SDL_SetAtomicInt(&ended,1);
++}
++int main(int argc,char **argv) {
++    CHECK(argc>=2);bool legacy=argc>2&&!strcmp(argv[2],"--legacy");
++    av_log_set_level(AV_LOG_ERROR);CHECK(SDL_Init(0));load(argv[1]);
++    const AVCodec *codec=avcodec_find_decoder(AV_CODEC_ID_H264);CHECK(codec);
++    AVCodecContext *ref=avcodec_alloc_context3(codec);CHECK(ref);
++    ref->flags|=AV_CODEC_FLAG_LOW_DELAY;CHECK(avcodec_open2(ref,codec,NULL)>=0);
++    AVFrame *f=av_frame_alloc();CHECK(f);unsigned got=0;
++    for(int i=0;i<FRAMES;++i) {
++        CHECK(avcodec_send_packet(ref,packets[i])>=0);int result;
++        while((result=avcodec_receive_frame(ref,f))>=0) {
++            CHECK(got<FRAMES&&f->pts==got&&f->format==AV_PIX_FMT_YUV420P);
++            reference[got++]=crc_frame(f);av_frame_unref(f);
++        }
++        CHECK(result==AVERROR(EAGAIN));
++    }
++    CHECK(got==FRAMES);av_frame_free(&f);avcodec_free_context(&ref);
++    struct sink s={0};
++    static const struct sc_frame_sink_ops ops={.open=sink_open,.close=sink_close,.push=sink_push};
++    s.base.ops=&ops;
++    static const struct sc_decoder_callbacks cbs={.on_ended=on_ended};
++    struct sc_decoder d;CHECK(sc_decoder_init(&d,"video",NULL,false,&cbs,NULL));
++    sc_frame_source_add_sink(&d.frame_source,&s.base);
++    AVCodecParameters *params=avcodec_parameters_alloc();CHECK(params);
++    params->codec_id=AV_CODEC_ID_H264;params->codec_type=AVMEDIA_TYPE_VIDEO;
++    params->format=AV_PIX_FMT_YUV420P;params->width=160;params->height=96;
++    struct sc_stream_session session={.video={.width=160,.height=96}};
++    CHECK(d.packet_sink.ops->open(&d.packet_sink,params,&session));
++    avcodec_parameters_free(&params);CHECK(sc_decoder_start(&d));
++    CHECK(d.packet_sink.ops->push(&d.packet_sink,packets[0])==SC_SINK_OK);
++    Uint64 until=SDL_GetTicks()+10000;
++    while(!SDL_GetAtomicInt(&entered)&&SDL_GetTicks()<until)SDL_Delay(1);
++    CHECK(SDL_GetAtomicInt(&entered));
++    for(int i=1;i<TOTAL;++i) {
++        AVPacket *p=av_packet_clone(packets[i%FRAMES]);CHECK(p);
++        p->pts=p->dts=i;
++        CHECK(d.packet_sink.ops->push(&d.packet_sink,p)==SC_SINK_OK);av_packet_free(&p);
++    }
++    sc_mutex_lock(&d.mutex);size_t pending=sc_vecdeque_size(&d.queue);sc_mutex_unlock(&d.mutex);
++    if(!legacy)CHECK(pending==TOTAL-1);
++    SDL_SetAtomicInt(&gate,1);
++    until=SDL_GetTicks()+(legacy?1500:10000);
++    while(SDL_GetAtomicInt(&count)<TOTAL&&!SDL_GetAtomicInt(&ended)&&SDL_GetTicks()<until)SDL_Delay(1);
++    sc_decoder_stop(&d);sc_decoder_join(&d);
++    d.packet_sink.ops->close(&d.packet_sink);sc_decoder_destroy(&d);
++    int decoded=SDL_GetAtomicInt(&count);CHECK(success&&s.opened&&s.closed&&!s.wrong_format);
++    CHECK(decoded>0&&decoded<=TOTAL);
++    unsigned gaps=0;
++    for(int i=0;i<decoded;++i) {
++        CHECK(s.pts[i]>=0&&s.pts[i]<TOTAL);
++        CHECK(s.crcs[i]==reference[s.pts[i]%FRAMES]);
++        if(i)CHECK(s.pts[i]>s.pts[i-1]);
++        if(s.pts[i]!=i)++gaps;
++    }
++    if(legacy){CHECK(decoded<TOTAL);CHECK(gaps>0);CHECK(pending<TOTAL-1);}
++    else {CHECK(decoded==TOTAL);CHECK(gaps==0);}
++    for(int i=0;i<FRAMES;++i)av_packet_free(&packets[i]);
++    SDL_Quit();
++    printf("actual decoder %s: %u checks PASS; decoded=%d/%d; pending-before-release=%u; PTS gaps=%u; all decoded pixel CRCs match sequential reference; synthetic burst only, NOT phone latency\n",
++           legacy?"legacy-pruning-reproduction":"upstream-restored",checks,decoded,TOTAL,(unsigned)pending,gaps);
++    return 0;
++}
 diff --git a/app/tests/test_mirror_geometry.c b/app/tests/test_mirror_geometry.c
 new file mode 100644
 index 00000000..0c74672c
@@ -2731,7 +2781,7 @@ index 00000000..0c74672c
 +}
 diff --git a/app/tests/test_mirror_h264_recovery.c b/app/tests/test_mirror_h264_recovery.c
 new file mode 100644
-index 00000000..94f287b0
+index 00000000..c2527604
 --- /dev/null
 +++ b/app/tests/test_mirror_h264_recovery.c
 @@ -0,0 +1,134 @@
@@ -2854,7 +2904,7 @@ index 00000000..94f287b0
 + struct sc_decoder_queue queue=SC_VECDEQUE_INITIALIZER;
 + for(int i=5;i<40;++i) {
 +  struct sc_decoder_packet item={.type=SC_DECODER_PACKET_TYPE_AV_PACKET,
-+   .mirror_reset=false,.packet=av_packet_clone(packets[i])};CHECK(item.packet);
++   .packet=av_packet_clone(packets[i])};CHECK(item.packet);
 +  bool ok=sc_vecdeque_push(&queue,item);CHECK(ok);
 + }
 + CHECK(sc_mirror_h264_is_idr(packets[40]));
@@ -3011,7 +3061,7 @@ index 00000000..0eb499de
 +}
 diff --git a/app/tests/test_mirror_latency.c b/app/tests/test_mirror_latency.c
 new file mode 100644
-index 00000000..05e0d441
+index 00000000..f69271d0
 --- /dev/null
 +++ b/app/tests/test_mirror_latency.c
 @@ -0,0 +1,61 @@
@@ -3029,7 +3079,7 @@ index 00000000..05e0d441
 + AVPacket *p=av_packet_alloc();assert(p);
 + p->buf=av_buffer_create(malloc(4),4,release,NULL,0);assert(p->buf);
 + p->data=p->buf->data;p->size=4;
-+ struct sc_decoder_packet item={.type=SC_DECODER_PACKET_TYPE_AV_PACKET,.mirror_reset=false,.packet=p};
++ struct sc_decoder_packet item={.type=SC_DECODER_PACKET_TYPE_AV_PACKET,.packet=p};
 + bool ok=sc_vecdeque_push(q,item);assert(ok);
 +}
 +static void clear(struct sc_decoder_queue *q) {
@@ -3063,7 +3113,7 @@ index 00000000..05e0d441
 + CHECK(sc_mirror_latency_prune(&q,true,true,&key)==8);
 + CHECK(q.size==0&&freed==8);
 + for(int i=0;i<8;++i)push(&q);
-+ struct sc_decoder_packet session={.type=SC_DECODER_PACKET_TYPE_SESSION,.mirror_reset=false};
++ struct sc_decoder_packet session={.type=SC_DECODER_PACKET_TYPE_SESSION};
 + bool ok=sc_vecdeque_push(&q,session);CHECK(ok);
 + CHECK(sc_mirror_latency_prune(&q,true,true,&key)==0);
 + CHECK(q.size==9&&freed==8);clear(&q);CHECK(freed==16);

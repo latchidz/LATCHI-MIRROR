@@ -1,63 +1,22 @@
-# OnePlus / Qualcomm compatibility notes
+# OnePlus / Infinix / other Android —1.2.0 compatibility notes
 
-## Evidence used, not a diagnosis of the owner's phone
+The owner reported1.1stutter and had previously used official scrcpy successfully on Infinix. This is a real regression report, not disproved by functional tests. Current phone model/ROM, exact earlier scrcpy version and a matched on-device trace are not established. No universal CN/Global or brand-based cure is claimed.
 
-- An upstream report describes freezing on a OnePlus running ColorOS15 and
-  Android15, including discussion of physical screen-off capture. A report is
-  not proof that every freeze has that cause. Our preset therefore avoids
-  screen-off capture instead of claiming a universal firmware fix.
-  [1](https://github.com/Genymobile/scrcpy/issues/6022)
-- Upstream video documentation provides encoder enumeration/selection and notes
-  that a default encoder can fail; H.264 favors latency, while resolution
-  reduction can reduce work. Our launcher queries the actual device rather
-  than hardcoding a chip-specific encoder for every OnePlus.
-  [2](https://github.com/Genymobile/scrcpy/blob/master/doc/video.md)
-- Upstream gamepad documentation recommends UHID for PC-connected gamepads and
-  documents Windows AOA/mirroring limitations. UHID is used, not an AOA driver
-  replacement or game protection bypass.
-  [3](https://github.com/Genymobile/scrcpy/blob/master/doc/gamepad.md)
-- OnePlus' official Nord5 specification lists Snapdragon8s Gen3 and OxygenOS15.
-  This confirms that combination exists; it does **not** identify the owner's
-  precise phone, prove its regional firmware, or certify our application.
-  [4](https://www.oneplus.com/global/nord-5/specs)
-- Upstream device documentation describes temporary stay-awake/keep-active and
-  physical screen-off behavior. We keep the physical screen on in the PC-control
-  preset. Mirror-only disables control, so its phone wakefulness is manual.
-  [5](https://github.com/Genymobile/scrcpy/blob/master/doc/device.md)
+## Default policy
 
-## Implementation decisions based on the delivered source audit
+- USB/ADB, phone unlocked and screen on, ordinary authorization only.
+- Phone/Android chooses theH.264encoder automatically. Do not infer an encoder from a marketing SoC name. Advanced Qualcomm mode may explicitly probe and try only reportedqti/qcom names; disabled by default.
+- Exact upstream decoder files/queue, no encoded-packet dropping/flush or forced slice worker override.
+- SDL/upstream auto renderer and hardware decode; no forcedD3D11, one-second keyframe interval,40msaudio buffer, stay-awake or synthetic keep-active input.
+- Automatic reset/reconnect off by default. F7manual reset is disruptive, not a speed setting. Optional recovery remains bounded to3retries and the identified serial; no globalADBserver kill or unrelated phone/process termination.
+-1.2performance preferences ignore1.1forced renderer/vendor/recovery keys, without deleting the old configuration.
 
-The old source allowed duplicate HID allocation for a repeated SDL gamepad add,
-forwarded raw stick offsets, lacked a focus-loss full-neutral path, and allowed
-release-bearing control messages to be discarded above a soft queue limit.
-These are concrete source-level weaknesses, **not** a remotely verified root
-cause of any particular phone/game crash. The update fixes them and tests the
-actual C/SDL/UHID/controller path with virtual gamepads.
+## Controlled comparison
 
-Simply deleting the startup enumeration would be wrong too: the server wait
-consumes SDL events before input-manager setup. The update therefore performs
-one direct idempotent sync after connection, and still deduplicates later SDL3
-notifications. A regression test consumes the initial add event before setup
-and verifies that a pre-connected gamepad is nevertheless registered once.
+Use **Comparer avec scrcpy officiel** after closing theLATCHIwindow, samephone/PC/cable/port/scene/workload. It runs the original officialscrcpy5.0.1binary with same bundledDLLs/server and selected resolution/FPS/bitrate/audio/input/renderer. It is not necessarily the older Infinix-tested release. Original mode has noLATCHIHUD/colors/cover/F7extensions.
 
-A stalled video source and a hung Windows UI need different recovery paths.
-The former uses the existing RESET_VIDEO protocol plus a bounded session
-rebuild; the latter is detected by the external native launcher. Neither can
-guarantee a phone firmware or GPU kernel driver will recover. No new Android
-server, root operation, ROM flash or security-setting modification is required.
+If still choppy, isolate audiooff, D3D11+software decoding, OpenGL+software decoding, then lower workload640/30. FullCPUrendering is last resort and may be slower. Save local logs for each run; redact serial/model before sharing. No diagnosis follows merely from a cable being plugged in or a low FPSvalue on an unchanging screen.
 
-## Expected configuration
+Do not alterROM, security/anti-cheat protections, phone drivers or undocumented settings to pass these tests. ControllerPCUHID and phone-direct/image-only are separate: PCdeadzone/release handling cannot modify a controller attached to the phone. Software tests cover our report/queue handling, not physical delivery or game mapping.
 
-- Default: H.264,960px longest edge,60fps cap,4Mb/s,video buffer0,USB,12% deadzone,
-  OnePlus capability query, PC gamepad UHID, D3D11 plus auto hardware decode.
-- Low-end PC: reduce to640/30 if overloaded. Software decode/CPU rendering are
-  compatibility fallbacks and can be slower; they are not marketed as free speed.
-- Controller connected directly to phone: select phone/image-only to avoid
-  duplicate injection. PC deadzone and F6 cannot alter that physical connection.
-- Keep the phone unlocked with the physical screen on; if firmware refuses
-  control or a game refuses virtual gamepads, use phone-connected input.
-- Automatic retries are pinned to the connected device identity and stop after
-  three. No identity means no unattended retargeting to another phone.
-
-No physical OnePlus, Chinese/global firmware matrix, USB, real controller,
-thermal, audio or end-to-end latency test was available for this release.
+See `PERFORMANCE-1.2.0.md` for actual synthetic regression evidence and limits. No physical device, firmware,WindowsGPU/audio/game certification or zero-latency claim.

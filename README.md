@@ -1,47 +1,33 @@
-# LATCHI Mirror 1.1.0 — Windows x64
+# LATCHI Mirror1.2.0 — Windows x64 / USB
 
-نسخة مستقلة معدّلة من **scrcpy5.0.1**، مع مشغّل Win32 أصلي خفيف. هذا هو المصدر الكامل للمشروع، وليس تعديلًا على المستودع الرسمي ولا إصدارًا معتمدًا من Genymobile أو OnePlus.
+Independent scrcpy5.0.1-based distribution with a native Win32 launcher, local fullscreen/fit/cover/stretch and floating color controls, plus safe PC-UHID input handling. **Not an official Genymobile release.** This version responds to the owner's severe1.1stutter report; no universal-phone smoothness is claimed.
 
-## تحديث1.1.0
+[Arabic startup guide](README-AR.md) · [Changes](CHANGELOG-1.2.0.md) · [Performance evidence/limits](PERFORMANCE-1.2.0.md) · [Build](BUILD.md)
 
-- OnePlus ColorOS/OxygenOS: فحص مشفّرات H.264 التي يعرضها الهاتف فعلًا بدل تخمينها من اسم Snapdragon أو المنطقة.
-- أوضاع منفصلة ليد موصولة بالحاسوب / يد موصولة بالهاتف وعرض فقط / لوحة مفاتيح وفأرة.
-- منع تكرار تسجيل اليد، منطقة ميتة قابلة للضبط، تحرير آمن بعد Alt-Tab أو الفصل أو فتح الإعدادات، وحماية تقارير التحرير من إسقاط الطابور.
-- **F6** لتحرير أوامر PC، **F7** لاسترجاع الفيديو، ومراقبة تعطل الصورة مع محاولات محدودة ومثبتة على نفس الهاتف.
-- استرجاع تعطل/عدم استجابة عملية العرض التابعة للمشغّل فقط، دون قتل ADB العام أو اللعبة أو تغيير ROM/أمان الهاتف.
-- ميزات1.0.0 محفوظة: ملء الشاشة النظيف، FIT/FILL-CROP/STRETCH، ألوان RGB/سطوع مباشرة، لوحة عائمة مخفية، ملفات أداء خفيفة وحارس IDR آمن.
+## Start
 
-## التشغيل
+Extract the **entire** versioned ZIP into a fresh folder. Connect a trusted Android device over USB, allow USB debugging/RSA, keep it unlocked with its screen on, then open `LATCHI Mirror.exe`.
 
-فكّ **`LATCHI-Mirror-Windows-x64-v1.1.0.zip` كاملًا** في مجلد جديد، ثم افتح `LATCHI Mirror.exe`. فعّل USB debugging وافتح الهاتف ووافق على RSA لحاسوبك الموثوق فقط. ابدأ بـ960/60،12% ومنفذ USB مباشر واترك شاشة الهاتف مضاءة.
+Use **Tous constructeurs / automatic encoder**, **Auto officiel**, and960/60/4Mfirst. Select PC-UHID if the controller is attached to the PC, or phone-direct/image-only if attached to the phone. CaptureFPS is a limit, not a promise. USB screen transport is local ADB, not Internet/cloud forwarding; wirelessADB is separately selectable.
 
-**اليد على الهاتف نفسه؟ اختر وضع TELEPHONE / image seule، لا UHID الخاص بالحاسوب.** لن يغيّر التطبيق في هذا الوضع منطقة موت يد الهاتف الحقيقية أو يمرّر يدًا ثانية.
+## Conservative video restoration
 
-لا يلزم تسجيل حساب أو API أو تثبيت APK يدوي أو روت. لا يلزم GitHub لتشغيل/إعادة بناء الحزمة. تم التحقق من نشر المصدر في [latchidz/LATCHI-MIRROR](https://github.com/latchidz/LATCHI-MIRROR) كمستودع **خاص**. [نسخة Windows1.1.0](https://github.com/latchidz/LATCHI-MIRROR/releases/tag/mirror-v1.1.0) و[أرشيف1.0.0](https://github.com/latchidz/LATCHI-MIRROR/releases/tag/mirror-v1.0.0) موجودتان في Releases؛ يلزم تسجيل دخول بحساب مخوّل للوصول. أُعيد تنزيل الملفات بمصادقة ومطابقة SHA256. مصدر النسخة المختبرة هو tag `mirror-v1.1.0` عند `1b46482549038dc764735a06b8f6f982c16da701`؛ تحديثات توثيق النشر اللاحقة على main لا تغيّر ملفات الإصدار. راجع `PUBLICATION.json`.
+- `scrcpy/app/src/decoder.c` and `.h` are **byte-identical to pinned upstream**, removing our encoded-packet pruning, IDRflush and worker override. Existing upstream latest-decoded-frame rendering remains.
+- No vendor encoder, D3D11renderer, one-second keyframe interval,40msaudio buffering or synthetic keep-active forced by default.
+- Automatic resets/reconnects off by default;F7manual reset and explicit bounded recovery remain. New performance keys do not inherit1.1CPU/vendor/recovery settings.
+- Local FPS log on by default; no uploads/telemetry/recording.
+- **Comparer avec scrcpy officiel** uses a bundled **unchanged official engine** (`scrcpy-official.exe`) with the same selected workload/DLLs/server. It has standard scrcpycontrols, not LATCHIHUD/colors/cover extensions. Compare sequentially on the same hardware, not two concurrent sessions.
 
-## الملفات المهمة
+F6releasePCinput ·F7manual video reset ·F8panel ·F9fit/crop/stretch ·F10HUD ·F11fullscreen. Deadzone only affects PC-forwarded controllers. CPUrendering is an explicitly labelled last resort, not automatically better for weak PCs.
 
-- [الدليل العربي الكامل](README-AR.md) · [دليل HTML دون موارد خارجية](START-HERE.html)
-- [ما تغير في1.1.0 وحدوده](CHANGELOG-1.1.0.md) · [قرارات توافق OnePlus ومصادرها](ONEPLUS-COMPATIBILITY.md)
-- [البناء والاختبارات](BUILD.md) · [ملخص تحقق1.1.0](release/v1.1.0-verification.json)
-- [أصل المصدر](SOURCE-PROVENANCE.md) · [التراخيص](THIRD-PARTY-NOTICES.txt)
+## Evidence and limitations
 
-```bash
-python3 prepare_sdk.py
-bash build-win64.sh
-bash verify-native.sh
-# بعد تثبيت Wine64/Xvfb حسب BUILD.md:
-xvfb-run -a python3 verify-windows.py
-```
+A new regression uses the actual asynchronous decoder and a deliberately blocked sink:600H.264frames/uniquePTS, all checked against sequential pixelCRCs. Restored pipeline decodes600/600without gaps; the retired policy decodes11/600under the same artificial backlog because it deliberately prunes. **Not a latency/FPS benchmark or proof of the owner's root cause.** Native/Winefunctional tests, actual shipped WindowsDLL tests, launcher argument matrix and fault supervision checks are documented in the versioned verification report.
 
-`launcher/` و`scrcpy/` هما المصدر الفعلي للملفين التنفيذيين. `third-party/sources/` يحفظ أرشيفات المصادر التابعة. لا مفاتيح أو خدمات مدفوعة مطلوبة للبناء. الـZIP يضم المصدر نفسه مع بصمات كل ملف وهوية commit في MANIFEST.json.
+No physical Windows/phone/OnePlus/Infinix/USB/GPU/audio/controller/game test, signing, comprehensive AVscan or universal compatibility is claimed. Hardware test by the owner remains necessary. Old1.0.0/1.1.0ZIPs/tags and upstream are unchanged.
 
-## حدود الاختبار
+## Source/licenses/repositories
 
-اختبارات Linux/Wine64 فعلية للملفات الجديدة:16 مجموعة مصدرية، صور YUV وألوان، مسار إدخال SDL/UHID بأيدٍ افتراضية، H.264 مع CRC، وتشغيل/كراش/تعليق عملية Win32 اصطناعية واختبار حد المحاولات. **لا هاتف موصول أو Windows/GPU/USB/صوت/يد مادية أو اختبار ألعاب، ولا قياس تحسن latency أو ضمان توافق كل Firmware.** إعداد D3D11 تعذّر في Wine؛ fallback إلى OpenGL هو المختبر.
+The runnable ZIP includes full matching source/build/tests/patch under `_source/latchi-mirror/`, original notices and required dependency sources/licenses. `scrcpy-changes.patch` reconstructs our complete client from upstream a60891aea193d92e7e5c3942700eca63f9d19a5f. Android server/protocol5.0.1, ADB, runtimeDLLs and comparison engine are unchanged official artifacts.
 
-المشغّل والعميل ومكتبات الوسائط x64. مساعد Google ADB الرسمي ومكتبتاه فقط x86 كما في حزمة win64 الأصلية، عبر توافق Windows x64؛ لا نسخة تطبيق32-bit. الحزمة غير موقّعة وغير معتمدة باختبار Antivirus شامل. لا وعد بزوال كل كراش أو تأخير صفر.
-
-## الترخيص
-
-الأصل https://github.com/Genymobile/scrcpy، tag `v5.0.1`، commit `a60891aea193d92e7e5c3942700eca63f9d19a5f`. الإضافات Apache-2.0 وحقوق الأصل محفوظة. مصادر LGPL والإشعارات وتعليمات إعادة الربط مرفقة. لا تغييرات بعيدة على المشروع الرسمي ولا بيانات تشغيل/أسرار ضمن المصدر.
+Dedicated source project: **PRIVATE** `latchidz/LATCHI-MIRROR`; authorized public software distribution uses existing `latchidz/LATCHI-RELEASES` without changing other apps' OTA/main/latest selection. See `PUBLICATION.json` for verification state at the source snapshot; do not infer upload success from a proposed URL. Matching source is included publicly with theZIP as required by licensing even though the dedicated project is private. No operational notes, secrets, `.git`, memory or skills are included.

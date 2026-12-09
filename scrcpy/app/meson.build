@@ -3,7 +3,6 @@ src = [
     'src/main.c',
     'src/mirror_geometry.c',
     'src/mirror_controls.c',
-    'src/mirror_latency.c',
     'src/mirror_safety.c',
     'src/mirror_demo.c',
     'src/mirror_renderer.c',

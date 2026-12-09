@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Assemble the independently verified LATCHI Mirror1.1.0 portable x64 ZIP.
+"""Assemble the independently verified LATCHI Mirror1.2.0 portable x64 ZIP.
 No network, credentials, signing or remote publication is performed here.
 Only tracked clean project source and verified runtime artifacts are exported.
 """
 from pathlib import Path
 import argparse, hashlib, json, os, re, shutil, stat, subprocess, tempfile, zipfile
 ROOT=Path(__file__).resolve().parent
-VERSION='1.1.0'
+VERSION='1.2.0'
 BASE='a60891aea193d92e7e5c3942700eca63f9d19a5f'
-OLD_CLIENT='cee7cb723cbc45e83404827d767f4aaf2579578395cda134e992c71cbacb08cb'
-OLD_LAUNCHER='ccd5434e55e00ae5c5cc19a613f0b5c33293aaf06484244f2efa07359d718f34'
+OLD_CLIENT='032b2cf3b46f43ecb7049c30a18c6e697b1c4618fd2f238c391317951d58a29d'
+OLD_LAUNCHER='16ecaef3a9dcd568655effd762fe001658c19e71c63729a8bd2a861a60ccab3c'
 CACHE=Path(os.environ.get('MIRROR_BUILD_CACHE',str(ROOT.parent/'.cache/latchi-mirror'))).resolve()
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--native-log',type=Path,default=CACHE/'native-verification.log')
-p.add_argument('--windows-report-dir',type=Path,default=CACHE/'verification/windows-v1.1.0')
+p.add_argument('--windows-report-dir',type=Path,default=CACHE/'verification/windows-v1.2.0')
 p.add_argument('--safety-sanitizer-log',type=Path)
 p.add_argument('--output-dir',type=Path,default=ROOT.parent/'deliverables/latchi-mirror')
 a=p.parse_args()
@@ -29,16 +29,19 @@ def build_inputs_digest():
  return {'files':len(files),'sha256':hashlib.sha256(listing.encode()).hexdigest()}
 assert not git('status','--porcelain'),'Commit/review sanitized matching source first'
 commit=git('rev-parse','HEAD').decode().strip()
-summary=json.loads((ROOT/'release/v1.1.0-verification.json').read_text())
+summary=json.loads((ROOT/'release/v1.2.0-verification.json').read_text())
 assert summary['version']==VERSION and summary['verified_build_inputs']==build_inputs_digest()
 native=a.native_log.read_text()
-for text in ['Ok:                 16','Fail:               0','Skipped:            0','checks=23 failed=0','actual screen pipeline: 28 checks PASS','actual input pipeline: 394 checks PASS']:
+for text in ['Ok:                 16','Fail:               0','Skipped:            0','checks=23 failed=0','actual screen pipeline: 28 checks PASS','actual input pipeline: 394 checks PASS','decoded=600/600','PTS gaps=0']:
  assert text in native,text
 wine=json.loads((a.windows_report_dir/'windows-verification.json').read_text())
 for name,value in wine.items():
  if isinstance(value,dict) and 'pass' in value:assert value['pass'],name
-assert wine['launcher_checks']=={'launcher':'LATCHI Mirror 1.1.0','arch':'x64','checks':422,'failures':0}
-for name in ['launcher-fault-normal','launcher-fault-recover-two','launcher-fault-always75','launcher-fault-permission','launcher-fault-probe-permission','launcher-fault-crash','launcher-fault-hang','launcher-fault-no-recover','launcher-fault-phone-direct']:
+assert wine['launcher_checks']=={'launcher':'LATCHI Mirror 1.2.0','arch':'x64','checks':940,'failures':0}
+assert wine['actual_launcher_command_matrix']['commands']==120
+assert wine['actual-decoder-burst']['pass']
+assert wine['legacy_actual_decoder_comparison']['upstream_restored_decoded']==600
+for name in ['launcher-fault-normal','launcher-fault-recover-two','launcher-fault-always75','launcher-fault-permission','launcher-fault-probe-permission','launcher-fault-crash','launcher-fault-hang','launcher-fault-no-recover','launcher-fault-phone-direct','launcher-fault-new-default','launcher-fault-stock']:
  assert wine[name]['pass']
 if a.safety_sanitizer_log:
  sanitizer=a.safety_sanitizer_log.read_text()
@@ -54,20 +57,20 @@ assert sha(STAGED/'scrcpy.exe')!=OLD_CLIENT and sha(STAGED/'LATCHI Mirror.exe')!
 assert sha(STAGED/'scrcpy-server')=='764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536'
 license_text=(ROOT/'licenses/FFmpeg-actual-runtime-build-config.txt').read_text()
 assert 'LGPL version 2.1 or later' in license_text
-runtime=['LATCHI Mirror.exe','scrcpy.exe','SDL3.dll','avcodec-63.dll','avformat-63.dll','avutil-61.dll','swresample-7.dll','libusb-1.0.dll','adb.exe','AdbWinApi.dll','AdbWinUsbApi.dll','scrcpy-server','scrcpy.png','disconnected.png']
+runtime=['LATCHI Mirror.exe','scrcpy.exe','scrcpy-official.exe','SDL3.dll','avcodec-63.dll','avformat-63.dll','avutil-61.dll','swresample-7.dll','libusb-1.0.dll','adb.exe','AdbWinApi.dll','AdbWinUsbApi.dll','scrcpy-server','scrcpy.png','disconnected.png']
 for name in runtime:
  if name not in ['scrcpy.exe','LATCHI Mirror.exe']:
-  assert (STAGED/name).read_bytes()==(CACHE/'official/scrcpy-win64-v5.0.1'/name).read_bytes(),name
+  assert (STAGED/name).read_bytes()==(CACHE/'official/scrcpy-win64-v5.0.1'/('scrcpy.exe' if name=='scrcpy-official.exe' else name)).read_bytes(),name
 OUT=a.output_dir.resolve();OUT.mkdir(parents=True,exist_ok=True)
 zip_path=OUT/f'LATCHI-Mirror-Windows-x64-v{VERSION}.zip'
-with tempfile.TemporaryDirectory(prefix='verified-release-v1.1.0-',dir=CACHE) as tmp:
+with tempfile.TemporaryDirectory(prefix='verified-release-v1.2.0-',dir=CACHE) as tmp:
  pkg=Path(tmp)/'LATCHI-Mirror-x64';pkg.mkdir()
  for name in runtime:shutil.copy2(STAGED/name,pkg/name)
- for name in ['README-AR.md','START-HERE.html','CHANGELOG-1.1.0.md','ONEPLUS-COMPATIBILITY.md','THIRD-PARTY-NOTICES.txt']:
+ for name in ['README-AR.md','START-HERE.html','CHANGELOG-1.2.0.md','PERFORMANCE-1.2.0.md','ONEPLUS-COMPATIBILITY.md','THIRD-PARTY-NOTICES.txt']:
   shutil.copy2(ROOT/name,pkg/name)
  shutil.copy2(ROOT/'LICENSE',pkg/'LICENSE.txt')
  shutil.copytree(ROOT/'licenses',pkg/'licenses')
- (pkg/'NOTICE.txt').write_text('LATCHI Mirror1.1.0 — independent modified scrcpy5.0.1 distribution.\nOriginal scrcpy copyright/license: Romain Vimont, Genymobile and contributors; see LICENSE.txt and full source.\nNew LATCHI modifications: Apache-2.0. Original notices preserved.\nNot an official, endorsed or signed Genymobile/OnePlus release.\nAndroid server/protocol and runtime DLLs are unchanged official assets.\n')
+ (pkg/'NOTICE.txt').write_text('LATCHI Mirror1.2.0 — independent modified scrcpy5.0.1 distribution.\nOriginal scrcpy copyright/license: Romain Vimont, Genymobile and contributors; see LICENSE.txt and full source.\nNew LATCHI modifications: Apache-2.0. Original notices preserved.\nNot an official, endorsed or signed Genymobile/OnePlus release.\nAndroid server/protocol, runtime DLLs, ADB and scrcpy-official.exe are unchanged official assets.\nThe optional official engine is not modified by LATCHI and has no LATCHI extensions.\n')
  source=pkg/'_source/latchi-mirror';source.mkdir(parents=True)
  modes={}
  for line in git('ls-files','--stage','-z').split(b'\0'):
@@ -120,7 +123,7 @@ with tempfile.TemporaryDirectory(prefix='verified-release-v1.1.0-',dir=CACHE) as
   assert all('..' not in Path(n).parts and not Path(n).is_absolute() for n in z.namelist())
   count=len(z.namelist())
 receipt={'file':zip_path.name,'version':VERSION,'bytes':zip_path.stat().st_size,'sha256':sha(zip_path),'entries':count,'standalone_source_commit':commit,'main_binaries':summary['built_binaries'],'archive_integrity':'PASS','complete_upstream_patch_reconstruction':'PASS','credential_and_private_path_guard':'PASS','source_and_LGPL_sources_included':True,'physical_device_testing':False,'remote_publication_verified':False,'fresh_extraction_test':'Separate post-package test required; see versioned fresh-extraction receipt'}
-save(OUT/'v1.1.0-release-manifest.json',receipt)
-(OUT/'SHA256SUMS-v1.1.0.txt').write_text(receipt['sha256']+'  '+zip_path.name+'\n')
-shutil.copy2(ROOT/'README-AR.md',OUT/'README-AR-v1.1.0.md')
+save(OUT/'v1.2.0-release-manifest.json',receipt)
+(OUT/'SHA256SUMS-v1.2.0.txt').write_text(receipt['sha256']+'  '+zip_path.name+'\n')
+shutil.copy2(ROOT/'README-AR.md',OUT/'README-AR-v1.2.0.md')
 print(json.dumps(receipt,ensure_ascii=False,indent=2))

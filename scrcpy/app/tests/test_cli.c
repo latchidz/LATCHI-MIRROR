@@ -159,14 +159,16 @@ static void test_mirror_launch_profiles(void) {
             struct scrcpy_cli_args args = {.opts = scrcpy_options_default};
             char *av[] = {"scrcpy", "--video-codec=h264", "--max-size",
                 (char *) sizes[i], "--max-fps=60", "--video-bit-rate=4M",
-                "--video-buffer=0", "--video-codec-options=i-frame-interval=1",
+                "--video-buffer=0", "--print-fps",
                 "--no-mipmaps", "--no-window-aspect-ratio-lock",
                 "--no-terminal-title", "--window-title=LATCHI Mirror",
-                "--render-fit", (char *) fits[j], "--render-driver=direct3d11",
-                "--hwdec=auto", "--fullscreen", "--audio-buffer=40", "--select-usb"};
+                "--render-fit", (char *) fits[j],
+                "--hwdec=auto", "--fullscreen", "--select-usb"};
             bool ok = scrcpy_parse_args(&args, ARRAY_LEN(av), av);
             assert(ok);
             assert(args.opts.video_buffer == 0);
+            assert(!args.opts.video_encoder && !args.opts.video_codec_options);
+            assert(!args.opts.render_driver);
             assert(args.opts.fullscreen && !args.opts.mipmaps);
             assert(args.opts.select_usb);
             assert(args.opts.video_codec == SC_CODEC_H264);

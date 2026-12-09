@@ -1,0 +1,150 @@
+{
+  "product": "LATCHI Mirror",
+  "version": "1.2.0",
+  "target": "Windows10/11 Intel/AMD x64",
+  "base_scrcpy_version": "5.0.1",
+  "base_scrcpy_commit": "a60891aea193d92e7e5c3942700eca63f9d19a5f",
+  "verified_build_inputs": {
+    "files": 226,
+    "sha256": "bae119598786c21921a6eca3bb94130aa2792e1cec5027ca5d3883089cae445f"
+  },
+  "built_binaries": {
+    "LATCHI Mirror.exe": {
+      "bytes": 326656,
+      "sha256": "e11dea0aacc30cf95bbe9d5b8ce362960df60bdd3877e067f107a0295f8be187"
+    },
+    "scrcpy.exe": {
+      "bytes": 317440,
+      "sha256": "f1f463bcdc041a89d639f843c51517575d7eb14f6439dbe1acf7294df9d707ca"
+    },
+    "scrcpy-official.exe": {
+      "bytes": 766717,
+      "sha256": "64bcee493d9243dab1e84093928014348738e31f3225e67558210e6b6cfb9cd6"
+    }
+  },
+  "decoder_upstream_byte_equality": {
+    "pass": true,
+    "files": {
+      "decoder.c": "acd23607e6a35025ca24ea5272595c82f5cac9fbb40c8be81c993c088828a3c5",
+      "decoder.h": "c984e10dcbd5b7c5944d51c1d9206ae221b481a3496a5e0949b430b0c04a1d2b"
+    }
+  },
+  "native": {
+    "passed": true,
+    "meson_suites": 16,
+    "failed": 0,
+    "skipped": 0,
+    "UI_checks": 23,
+    "screen_pipeline_checks": 28,
+    "actual_input_pipeline_checks": 394,
+    "actual_asynchronous_decoder_checks": 3561
+  },
+  "safety_asan_ubsan": {
+    "passed": true,
+    "checks": 56958,
+    "address_undefined_leak_sanitizer_errors": 0
+  },
+  "windows_software": {
+    "passed": true,
+    "environment": "Linux/Wine64 with the exact distributed official DLLs; not physical Windows",
+    "launcher": {
+      "launcher": "LATCHI Mirror 1.2.0",
+      "arch": "x64",
+      "checks": 940,
+      "failures": 0
+    },
+    "real_engine_CLI_commands": 120,
+    "fault_scenarios": 11,
+    "UI_renderers": [
+      "software",
+      "direct3d11-request with compatibility fallback"
+    ],
+    "actual_asynchronous_decoder": {
+      "checks": 3561,
+      "decoded_frames": 600,
+      "expected_frames": 600,
+      "PTS_gaps": 0,
+      "all_pixel_CRCs_matched_sequential_reference": true
+    },
+    "initial_Wine_observations_and_strict_repeats": {
+      "initial_cases_with_Wine_exception_text_despite_exit0": [
+        "real-cli-matrix-100",
+        "real-cli-matrix-113",
+        "unicode-child-process"
+      ],
+      "cause_not_assumed_to_be_the_app": true,
+      "strict_repeats": [
+        {
+          "case": "real-cli-matrix-100",
+          "repeat_exit": 0,
+          "repeat_no_Wine_exception_output": true
+        },
+        {
+          "case": "real-cli-matrix-113",
+          "repeat_exit": 0,
+          "repeat_no_Wine_exception_output": true
+        },
+        {
+          "case": "unicode-child-process",
+          "repeat_exit": 0,
+          "repeat_no_Wine_exception_output": true,
+          "correct_child_output": true
+        }
+      ],
+      "fresh_extraction_in_new_prefix_still_required": true
+    }
+  },
+  "synthetic_legacy_regression": {
+    "native_and_Windows_DLLs": true,
+    "same_fixture_and_gated_sink": true,
+    "frames_sent": 600,
+    "retired_decoder_frames_decoded": 11,
+    "restored_decoder_frames_decoded": 600,
+    "new_PTS_gaps": 0,
+    "all_decoded_pixels_match_reference": true,
+    "not_an_FPS_or_latency_benchmark": true,
+    "not_proven_owner_phone_root_cause": true
+  },
+  "default_policy": {
+    "encoder": "Android default, no vendor probe unless selected",
+    "renderer": "SDL/upstream auto",
+    "hardware_decode": "upstream auto/fallback",
+    "encoded_packet_pruning": false,
+    "custom_decoder_thread_override": false,
+    "forced_keyframe_interval": false,
+    "forced_40ms_audio_buffer": false,
+    "automatic_recovery": false,
+    "video_buffer_ms": 0,
+    "retired_performance_preferences_ignored": true,
+    "local_FPS_log": true,
+    "telemetry": false
+  },
+  "official_comparison_engine": {
+    "unmodified": true,
+    "original_filename": "scrcpy.exe",
+    "shipped_filename": "scrcpy-official.exe",
+    "sha256": "64bcee493d9243dab1e84093928014348738e31f3225e67558210e6b6cfb9cd6",
+    "same_selected_workload_and_runtime": true,
+    "LATCHI_HUD_and_custom_extensions_available_in_official_mode": false
+  },
+  "android_server_and_protocol_unchanged": true,
+  "runtime_Dlls_ADB_unchanged": true,
+  "unsigned": true,
+  "comprehensive_antivirus_scan": false,
+  "physical_device_testing": false,
+  "all_firmware_compatible_guaranteed": false,
+  "measured_owner_device_latency_improvement": false,
+  "limits": [
+    "Owner reports1.1stutter;1.2needs owner hardware test",
+    "No physical Windows/OnePlus/Infinix/USB/GPU/audio/controller/game test",
+    "Some initial Wine CLI/helper exception text observed despite successful process exit/version; strict repeats clean; new-prefix fresh package validation is a separate required receipt",
+    "Decoder queue is upstream, not hard latency-bounded when CPU cannot keep up",
+    "Official comparison is5.0.1, not established to be the old Infinix-tested release",
+    "No universal smoothness/cure/crash-free/zero-latency/signing/AV-certification claim"
+  ],
+  "fresh_extraction_proof": "Separate final ZIP/versioned receipt required after packaging; not yet asserted here",
+  "originals_preserved": {
+    "v1.0.0_sha256": "f962cf6ad47a367800f3d0d95bc0ad64ae02aa869207c97886ce7a40ca724a17",
+    "v1.1.0_sha256": "ad602b453f1f22ec82032cc91ee3b43c1c439143db8f6504170c95a01f10240a"
+  }
+}

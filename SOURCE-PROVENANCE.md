@@ -1,4 +1,4 @@
-# LATCHI Mirror 1.1.0 source provenance
+# LATCHI Mirror 1.2.0 source provenance
 
 - Official base: https://github.com/Genymobile/scrcpy, **v5.0.1**,
   commit `a60891aea193d92e7e5c3942700eca63f9d19a5f`.
@@ -47,3 +47,8 @@
 
 Source/build verification is not a physical OnePlus or Windows certification,
 not a measured latency improvement, and not release signing.
+
+
+##1.2.0conservative update
+
+The source commit in the current ZIP is the authoritative1.2snapshot. The1.1tag/source and earlier publication proof above remain historical, not1.2test evidence. `release/v1.2.0-verification.json` contains current checks. The current `decoder.c`/`.h` exactly match upstreama60891a; the catch-up helper is test-only and no longer linked. The comparison executable is original official `scrcpy.exe` renamed `scrcpy-official.exe` without byte changes (SHA25664bcee493d9243dab1e84093928014348738e31f3225e67558210e6b6cfb9cd6). Android server/protocol/runtime DLLs/ADB remain the same. No official upstream writes.1.2source/publication fields at packaging time are marked pending until verified externally; prior1.1publication remains complete.

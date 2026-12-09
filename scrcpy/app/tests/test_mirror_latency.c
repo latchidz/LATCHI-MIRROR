@@ -12,7 +12,7 @@ static void push(struct sc_decoder_queue *q) {
  AVPacket *p=av_packet_alloc();assert(p);
  p->buf=av_buffer_create(malloc(4),4,release,NULL,0);assert(p->buf);
  p->data=p->buf->data;p->size=4;
- struct sc_decoder_packet item={.type=SC_DECODER_PACKET_TYPE_AV_PACKET,.mirror_reset=false,.packet=p};
+ struct sc_decoder_packet item={.type=SC_DECODER_PACKET_TYPE_AV_PACKET,.packet=p};
  bool ok=sc_vecdeque_push(q,item);assert(ok);
 }
 static void clear(struct sc_decoder_queue *q) {
@@ -46,7 +46,7 @@ int main(void) {
  CHECK(sc_mirror_latency_prune(&q,true,true,&key)==8);
  CHECK(q.size==0&&freed==8);
  for(int i=0;i<8;++i)push(&q);
- struct sc_decoder_packet session={.type=SC_DECODER_PACKET_TYPE_SESSION,.mirror_reset=false};
+ struct sc_decoder_packet session={.type=SC_DECODER_PACKET_TYPE_SESSION};
  bool ok=sc_vecdeque_push(&q,session);CHECK(ok);
  CHECK(sc_mirror_latency_prune(&q,true,true,&key)==0);
  CHECK(q.size==9&&freed==8);clear(&q);CHECK(freed==16);

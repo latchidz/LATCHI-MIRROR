@@ -26,6 +26,7 @@ for f in SDL3.dll avcodec-63.dll avformat-63.dll avutil-61.dll swresample-7.dll 
     cp "$OFFICIAL/$f" "$PKG/$f"
 done
 cp "$BUILD/app/scrcpy.exe" "$PKG/scrcpy.exe"
+cp "$OFFICIAL/scrcpy.exe" "$PKG/scrcpy-official.exe"
 x86_64-w64-mingw32-strip "$PKG/scrcpy.exe"
 x86_64-w64-mingw32-windres "$ROOT/launcher/launcher.rc" \
     -I "$ROOT/launcher" -O coff -o "$CACHE/launcher-resource.o"
