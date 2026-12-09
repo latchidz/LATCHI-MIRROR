@@ -17,7 +17,7 @@
 
 **اليد على الهاتف نفسه؟ اختر وضع TELEPHONE / image seule، لا UHID الخاص بالحاسوب.** لن يغيّر التطبيق في هذا الوضع منطقة موت يد الهاتف الحقيقية أو يمرّر يدًا ثانية.
 
-لا يلزم تسجيل حساب أو API أو تثبيت APK يدوي أو روت. لا يلزم GitHub لتشغيل/إعادة بناء الحزمة. مستودع النشر المصرّح به `latchidz/LATCHI-MIRROR` خاص؛ `PUBLICATION.json` يبقى `remote_verified:false` حتى يتحقق رفع فعلي. لا يوجد ادّعاء بأن ZIP رُفع إلى Releases.
+لا يلزم تسجيل حساب أو API أو تثبيت APK يدوي أو روت. لا يلزم GitHub لتشغيل/إعادة بناء الحزمة. تم التحقق من نشر المصدر في [latchidz/LATCHI-MIRROR](https://github.com/latchidz/LATCHI-MIRROR) كمستودع **خاص**. [نسخة Windows1.1.0](https://github.com/latchidz/LATCHI-MIRROR/releases/tag/mirror-v1.1.0) و[أرشيف1.0.0](https://github.com/latchidz/LATCHI-MIRROR/releases/tag/mirror-v1.0.0) موجودتان في Releases؛ يلزم تسجيل دخول بحساب مخوّل للوصول. أُعيد تنزيل الملفات بمصادقة ومطابقة SHA256. مصدر النسخة المختبرة هو tag `mirror-v1.1.0` عند `1b46482549038dc764735a06b8f6f982c16da701`؛ تحديثات توثيق النشر اللاحقة على main لا تغيّر ملفات الإصدار. راجع `PUBLICATION.json`.
 
 ## الملفات المهمة
 

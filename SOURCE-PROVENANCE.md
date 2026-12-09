@@ -36,9 +36,14 @@
 - Full current test counts/limitations: `release/v1.1.0-verification.json` and
   root `VERIFICATION.json` in the runnable ZIP. Only sanitized summaries are
   distributed, not machine environment dumps or operational/session logs.
-- No changes are pushed to Genymobile/scrcpy. Authorized private publication
-  target remains `latchidz/LATCHI-MIRROR`; publication is NOT verified and does
-  not block the local portable ZIP (`PUBLICATION.json`).
+- No changes are pushed to Genymobile/scrcpy. Private publication to
+  `latchidz/LATCHI-MIRROR` is now verified: all450 source files matched Git blobs,
+  both1.1.0 and original1.0.0 assets were re-downloaded and SHA256-verified.
+  Verified1.1.0 source is `1b46482549038dc764735a06b8f6f982c16da701`, immutable
+  tag `mirror-v1.1.0`. Later main-branch publication-metadata commits do not
+  change that tag or the delivered ZIP. ZIP-internal publication-false fields
+  truthfully describe the earlier packaging snapshot; current proof is in
+  `PUBLICATION.json`. No credentials or private inventory/notes are published.
 
 Source/build verification is not a physical OnePlus or Windows certification,
 not a measured latency improvement, and not release signing.

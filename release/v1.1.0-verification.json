@@ -252,5 +252,6 @@
   "root_cause_of_user_report_proven": false,
   "crash_elimination_claimed": false,
   "upstream_remote_modified": false,
-  "private_github_publication_verified": false
+  "private_github_publication_verified_at_original_packaging": false,
+  "current_publication_status": "See ../PUBLICATION.json for subsequent verified private publication; immutable release source tag preserves the original packaging snapshot."
 }
