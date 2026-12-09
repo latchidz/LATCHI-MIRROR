@@ -5,8 +5,8 @@
   "requested_visibility": "private",
   "verified_private": true,
   "prepared_product_version": "1.2.0",
-  "current_version_remote_verified": false,
-  "current_version_publication_note": "Local packaging snapshot; source/ZIP publication will be independently verified before a working link is claimed. Immutable source commit is recorded externally in MANIFEST.json to avoid self-reference.",
+  "current_version_remote_verified": true,
+  "current_version_publication_note": "Verified1.2source/release and public anonymousZIPdownload. The immutable tested tag/ZIP were built before this metadata-only update; their internal pending state is a historical packaging snapshot.",
   "previous_verified_publication": {
     "repository": "latchidz/LATCHI-MIRROR",
     "requested_visibility": "private",
@@ -29,5 +29,18 @@
     "publication_note": "Published source/release proof. Subsequent main-branch publication-metadata commits do not alter the verified release tag or ZIP."
   },
   "public_software_channel": "https://github.com/latchidz/LATCHI-RELEASES",
-  "unrelated_OTA_and_latest_selection_must_remain_unchanged": true
+  "unrelated_OTA_and_latest_selection_must_remain_unchanged": true,
+  "verified_release_source_commit": "2e4ed1f3d2d9743780bc9f40709521736fe4ce69",
+  "verified_release_tag": "mirror-v1.2.0",
+  "release_zip_sha256": "98f00c2b6271f2c916e6d07775b06d9f97bd91b8a0524f0388a0347678ba9c77",
+  "release_zip_bytes": 26639623,
+  "private_release_url": "https://github.com/latchidz/LATCHI-MIRROR/releases/tag/mirror-v1.2.0",
+  "public_release_url": "https://github.com/latchidz/LATCHI-RELEASES/releases/tag/latchi-mirror-v1.2.0",
+  "public_zip_url": "https://github.com/latchidz/LATCHI-RELEASES/releases/download/latchi-mirror-v1.2.0/LATCHI-Mirror-Windows-x64-v1.2.0.zip",
+  "anonymous_download_http": 200,
+  "anonymous_download_sha256_matched": true,
+  "all_source_blobs_modes_paths_verified": 454,
+  "old_releases_preserved": true,
+  "unrelated_OTA_main_and_global_latest_preserved": true,
+  "physical_device_testing": false
 }

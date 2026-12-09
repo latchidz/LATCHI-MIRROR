@@ -52,3 +52,8 @@ not a measured latency improvement, and not release signing.
 ##1.2.0conservative update
 
 The source commit in the current ZIP is the authoritative1.2snapshot. The1.1tag/source and earlier publication proof above remain historical, not1.2test evidence. `release/v1.2.0-verification.json` contains current checks. The current `decoder.c`/`.h` exactly match upstreama60891a; the catch-up helper is test-only and no longer linked. The comparison executable is original official `scrcpy.exe` renamed `scrcpy-official.exe` without byte changes (SHA25664bcee493d9243dab1e84093928014348738e31f3225e67558210e6b6cfb9cd6). Android server/protocol/runtime DLLs/ADB remain the same. No official upstream writes.1.2source/publication fields at packaging time are marked pending until verified externally; prior1.1publication remains complete.
+
+
+###1.2.0publication subsequently verified
+
+Immutable tested source `2e4ed1f3d2d9743780bc9f40709521736fe4ce69`, tag `mirror-v1.2.0`; private source454paths/blobIDs/modes all matched. All4private release assets and2public assets were independently downloaded and hash-verified. PublicZIP:https://github.com/latchidz/LATCHI-RELEASES/releases/download/latchi-mirror-v1.2.0/LATCHI-Mirror-Windows-x64-v1.2.0.zip . ZIP26,639,623bytes/SHA256`98f00c2b6271f2c916e6d07775b06d9f97bd91b8a0524f0388a0347678ba9c77`. The source repository stays private. Old1.0/1.1assets/tags unchanged; public-channelOTA/main/global-latest unchanged. This subsequent metadata-only main update does not alter the immutable tag orZIP; its internal pending-publication fields record the earlier packaging state truthfully. No hardware performance certification follows from publication.

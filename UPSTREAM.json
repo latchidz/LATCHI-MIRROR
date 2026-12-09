@@ -2,7 +2,7 @@
   "upstream": "https://github.com/Genymobile/scrcpy",
   "base_tag": "v5.0.1",
   "base_commit": "a60891aea193d92e7e5c3942700eca63f9d19a5f",
-  "remote_published": false,
+  "remote_published": true,
   "launcher_and_wrappers": "Additional full source supplied alongside scrcpy; hashed by package manifest.",
   "historical_v1_0_0_client_commit": "5c381c1e0e8e18244c6a29c3b5b232367496ed44",
   "current_product_version": "1.2.0",
@@ -12,7 +12,7 @@
   "publication_visibility": "private",
   "upstream_remote_modified": false,
   "verified_v1_1_0_source_commit": "1b46482549038dc764735a06b8f6f982c16da701",
-  "remote_published_note": "Current1.2 source snapshot is prepared/tested locally; previous1.1 private publication remains verified. Current upload will be verified separately.",
+  "remote_published_note": "Current1.2source and private/public versioned releases verified. Metadata-only later main commits do not change tested tag/ZIP.",
   "decoder_files_restored_to_exact_base": [
     "app/src/decoder.c",
     "app/src/decoder.h"
@@ -22,5 +22,8 @@
     "original_filename": "scrcpy.exe",
     "sha256": "64bcee493d9243dab1e84093928014348738e31f3225e67558210e6b6cfb9cd6",
     "unmodified": true
-  }
+  },
+  "verified_v1_2_0_source_commit": "2e4ed1f3d2d9743780bc9f40709521736fe4ce69",
+  "verified_v1_2_0_tag": "mirror-v1.2.0",
+  "verified_public_zip_url": "https://github.com/latchidz/LATCHI-RELEASES/releases/download/latchi-mirror-v1.2.0/LATCHI-Mirror-Windows-x64-v1.2.0.zip"
 }
