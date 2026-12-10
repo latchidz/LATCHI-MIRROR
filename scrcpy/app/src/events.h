@@ -1,4 +1,3 @@
-/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 #ifndef SC_EVENTS_H
 #define SC_EVENTS_H
 
@@ -23,7 +22,6 @@ enum {
     SC_EVENT_AOA_OPEN_ERROR,
     SC_EVENT_DISCONNECTED_ICON_LOADED,
     SC_EVENT_DISCONNECTED_TIMEOUT,
-    SC_EVENT_MIRROR_RECOVER,
 };
 
 bool

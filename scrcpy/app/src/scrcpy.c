@@ -1,4 +1,3 @@
-/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 #include "scrcpy.h"
 
 #include <assert.h>
@@ -121,14 +120,8 @@ sdl_configure_ctrl_c_windows(void) {
 static enum scrcpy_exit_code
 event_loop(struct scrcpy *s, bool has_screen) {
     SDL_Event event;
-    for (;;) {
-        if (has_screen && sc_screen_poll_recovery(&s->screen, SDL_GetTicks()))
-            return SCRCPY_EXIT_MIRROR_RECOVER;
-        if (!SDL_WaitEventTimeout(&event, 200)) continue;
+    while (SDL_WaitEvent(&event)) {
         switch (event.type) {
-            case SC_EVENT_MIRROR_RECOVER:
-                LOGW("LATCHI: requesting renderer/session recovery");
-                return SCRCPY_EXIT_MIRROR_RECOVER;
             case SC_EVENT_DEVICE_DISCONNECTED:
                 LOGW("Device disconnected");
                 if (has_screen) {
@@ -143,7 +136,7 @@ event_loop(struct scrcpy *s, bool has_screen) {
                 return SCRCPY_EXIT_FAILURE;
             case SC_EVENT_DECODER_ERROR:
                 LOGE("Decoder error");
-                return SCRCPY_EXIT_MIRROR_RECOVER;
+                return SCRCPY_EXIT_FAILURE;
             case SC_EVENT_RECORDER_ERROR:
                 LOGE("Recorder error");
                 return SCRCPY_EXIT_FAILURE;
@@ -273,9 +266,9 @@ sc_server_on_connection_failed(struct sc_server *server, void *userdata) {
 
 static void
 sc_server_on_connected(struct sc_server *server, void *userdata) {
+    (void) server;
     (void) userdata;
-    // Structured LOCAL diagnostic: supervisor pins retries to this exact device.
-    if (server->serial) LOGI("LATCHI_DEVICE_SERIAL=%s", server->serial);
+
     sc_push_event(SC_EVENT_SERVER_CONNECTED);
 }
 
@@ -304,6 +297,30 @@ scrcpy_generate_scid(void) {
     sc_rand_init(&rand);
     // Only use 31 bits to avoid issues with signed values on the Java-side
     return sc_rand_u32(&rand) & 0x7FFFFFFF;
+}
+
+static void
+init_sdl_gamepads(void) {
+    // Trigger a SDL_EVENT_GAMEPAD_ADDED event for all gamepads already
+    // connected
+    int count;
+    SDL_JoystickID *joysticks = SDL_GetJoysticks(&count);
+    if (!joysticks) {
+        LOGE("Could not list joysticks: %s", SDL_GetError());
+        return;
+    }
+
+    for (int i = 0; i < count; ++i) {
+        SDL_JoystickID joystick = joysticks[i];
+        if (SDL_IsGamepad(joystick)) {
+            SDL_Event event;
+            event.gdevice.type = SDL_EVENT_GAMEPAD_ADDED;
+            event.gdevice.which = joystick;
+            SDL_PushEvent(&event);
+        }
+    }
+
+    SDL_free(joysticks);
 }
 
 static void
@@ -995,6 +1012,10 @@ aoa_complete:
         timeout_started = true;
     }
 
+    if (options->control
+            && options->gamepad_input_mode != SC_GAMEPAD_INPUT_MODE_DISABLED) {
+        init_sdl_gamepads();
+    }
 
     if (options->control && options->start_app) {
         assert(controller);
@@ -1015,13 +1036,6 @@ aoa_complete:
         }
     }
 
-    if (screen_initialized && options->control
-            && options->gamepad_input_mode != SC_GAMEPAD_INPUT_MODE_DISABLED) {
-        // Server connection wait may have consumed SDL3's initial notifications.
-        // Sync directly, once, without manufacturing duplicate queued events.
-        sc_input_manager_sync_gamepads(&s->screen.im);
-    }
-
     ret = event_loop(s, options->window);
 
     // Reject all new runnables, and execute the pending ones now
@@ -1031,11 +1045,6 @@ aoa_complete:
     disconnected = ret == SCRCPY_EXIT_DISCONNECTED;
 
 end:
-    if (screen_initialized && controller_started && !disconnected) {
-        sc_input_manager_release_all(&s->screen.im);
-        // Never hang exit waiting for an unplugged or unresponsive phone.
-        sc_controller_flush(&s->controller, SC_TICK_FROM_MS(100));
-    }
     if (timeout_started) {
         sc_timeout_stop(&s->timeout);
     }

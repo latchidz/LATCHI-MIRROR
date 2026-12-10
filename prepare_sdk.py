@@ -5,7 +5,7 @@ No upstream binaries are executed. Sources and downloads stay in the build cache
 from pathlib import Path
 import hashlib, json, os, shutil, subprocess, tarfile, urllib.request, zipfile
 ROOT = Path(__file__).resolve().parent
-CACHE = Path(os.environ.get('MIRROR_BUILD_CACHE', str(ROOT.parent / '.cache/latchi-mirror')))
+CACHE = Path(os.environ.get('MIRROR_BUILD_CACHE', str(Path.home() / '.cache/latchi-mirror-original')))
 SDK = CACHE / 'sdk'
 ASSETS = [
     ('https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz', 'ffmpeg-9.0.2.tar.xz', '8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e'),

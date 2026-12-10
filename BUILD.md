@@ -1,58 +1,46 @@
-# Rebuild and verify LATCHI Mirror1.2.0 (Windows Intel/AMD x64)
+# Build / verify Original Edition 1.0.0
 
-All commands run from the independent project root. Upstream Android protocol stays5.0.1; do not change `scrcpy/meson.build` version to the product version. Do not run old workspace integration/repository-preparation scripts.
+The application is Windows Intel/AMD x64 only. The scrcpy engine/protocol stays **5.0.1**; do not replace `scrcpy/meson.build`'s version with the LATCHI product version.
 
-## Toolchain
+## Tools
 
-Debian/Ubuntu build host with Python3, Git, GCC/G++, `gcc-mingw-w64-x86-64`, `g++-mingw-w64-x86-64`, `mingw-w64-tools` (`gendef`), Meson, Ninja, pkg-config, native SDL3>=3.2/FFmpeg/libusb development packages. Software Windows validation additionally needs Wine64, Xvfb and xauth. No paid build service is required. This does not sign the release.
+Debian/Ubuntu host: Python3, Git, GCC/G++, MinGW-w64 x86-64 GCC/G++, `mingw-w64-tools` (`gendef`), Meson, Ninja, pkg-config. Native tests need SDL3>=3.2, FFmpeg and libusb development packages. Windows software tests additionally need Wine64, Xvfb and an X11 window manager (e.g. Openbox). None of these is a physical Windows/Android/USB test or a signing service.
+
+Run from the project root:
 
 ```sh
 python3 prepare_sdk.py
 bash build-win64.sh
-bash verify-native.sh > "$HOME/native-verification.log" 2>&1
+python3 verify-upstream.py
 ```
 
-Default generated paths: `../.cache/latchi-mirror/`; override with absolute `MIRROR_BUILD_CACHE`. SDK preparation downloads pinned assets, verifies SHA256, extracts source headers, generates MinGW import libraries from the actual official DLLexports and records the recipe. The released app itself does not download these dependencies or require the build host.
+Default generated directory: `$HOME/.cache/latchi-mirror-original`. Override with an absolute `MIRROR_BUILD_CACHE` path. SDK preparation SHA256-verifies pinned official runtime and dependency sources, uses exact source headers, and generates MinGW import libraries from the verified official DLL exports. The app itself does not fetch the SDK or dependencies. The official server is prebuilt/unmodified. The original Google ADB helpers are x86 as supplied in upstream win64; the launcher, client and multimedia DLLs are x64.
 
-- Only launcher/client/comparison engine and multimediaDLLs arex64; Google ADBhelpers are unchanged from officialwin64, including anyx86 components.
-- Windows builds link against the pinned official Windows ABI, not against native Debian FFmpeg. Native test ABI is deliberately separate.
-- GPLcodecs are not enabled in the pinned LGPLFFmpeg DLLs; keep supplied build config, LGPLnotices and corresponding source archives.
-- Main client decoder files are exact upstream; the archived `mirror_latency.c` is linked only into standalone tests, never production.
+## Regression tests
 
-## Software validation
-
-Run an isolated virtual display with your process manager (example `Xvfb :99 -screen 0 1600x1000x24 -nolisten tcp`), then:
+Start an isolated X11 display **with a window manager** via your process manager, e.g. Xvfb on `:99`, then Openbox with `DISPLAY=:99`. Fullscreen cannot be certified by a bare unmanaged Xvfb display.
 
 ```sh
-DISPLAY=:99 python3 verify-windows.py
+DISPLAY=:99 python3 verify-software.py native --report "$HOME/native-original.json"
+DISPLAY=:99 python3 verify-software.py windows --report "$HOME/windows-original.json"
 ```
 
-The verifier uses a dedicated Wineprefix. Test fixtures are compiled only into cache; fault injectors MUST NOT replace `package/LATCHI-Mirror-x64/scrcpy.exe` or be shipped. It tests both real executable CLIparsers against120actual launcher commands, versioned launcher self-checks, synthetic frames through the real screen/input pipelines, actual asynchronousH.264decode with pixelCRCs, geometry/fullscreen/colors, isolated error/retry/hung-window cases and official runtime hashes/PEarchitectures. Inspect all logs, including Wine-specific helper warnings; do not convert an emulator pass into physical-driver certification.
+The native command runs the 12 unchanged official suites, new display-only unit tests and an integrated synthetic-frame/virtual-SDL-gamepad test. Native libraries differ from the shipped ABI. The Windows command links the harness against the **production Windows objects**, uses the same `NDEBUG` ABI as release structs, and executes with adjacent exact official DLLs, no WINEPATH. Assertions in our tests use an always-active CHECK macro. Harnesses/fixtures stay in cache and are never installed as the app.
 
-`verify-native.sh` runs16native suites and actual screen/input/decoder harnesses. The new decoder harness queues599packets behind a gated first frame, releases them, then checks600uniquePTS and their pixelCRCs against sequential FFmpeg. It must output `decoded=600/600` and `PTS gaps=0`; no artificial low-latency pruning is active, even if the retired environment switch is1.
+Coverage: Fit/Fill/Stretch/fullscreen, aspect geometry and pointer hit testing; official CLI defaults with only USB/UHID/title flags; stock SDL -> input_manager -> UHID -> controller create, axis/button/release/remove reports and serialization. No custom controller code is linked. These tests do not prove Android permissions, GameHub recognition, real device performance, audio output or end-to-end latency.
 
-For optional historical comparison, obtain the full1.1source from its preserved matching-source ZIP/tag and compile the same harness against that decoder/header plus its old latency helper, passing `--legacy`. Expected result under this deliberately extreme gate is11/600frames. This is an intentional catch-up-policy reproduction, NOT user-device performance/latency data.
+The new panel is independently suitable for ASan/UBSan; compile `scrcpy/app/tests/test_latchi_panel.c` with `scrcpy/app/src/latchi_panel.c`, native SDL flags and generated app config using `-fsanitize=address,undefined`. Do not report a sanitizer PASS unless actually run.
 
-Use ASan/UBSan for the standalone safety suite as described by its source. A current sanitizer log is required if the sanitized release summary says this check passed. Do not reuse an old1.1report as1.2evidence.
+## Audit and package
 
-## Package gate
+- `UPSTREAM.json` pins all original file SHA256 values. `verify-upstream.py` requires 383 byte-identical original files and the exact four display/build/resource changes plus four helper/test additions. No original backend, gamepad, audio or server file may differ.
+- `scrcpy-changes.patch` is the complete text patch against official source, applied from the scrcpy directory using `git apply` or `patch -p1`. The package gate reapplies it to a fresh official Git archive and verifies the entire resulting tree.
+- `release/original-v1.0.0-verification.json` records actual successful tests, binary hashes, runtime provenance and a build-input digest. Do not reuse old-version evidence.
+- Select source paths explicitly when committing; never include credentials, local test logs/caches or private workspace notes. Preserve history/tags and push non-force to the existing project repository.
+- `python3 package-release.py` requires a clean committed tree, valid current test/binary/build-input records and full LGPL source/notices. It creates one deterministic ZIP and external checksum. Fixed ZIP timestamps are not build-date evidence.
+- Fresh-extract the final ZIP to a new Unicode/spaces path in a **new** Wine prefix without WINEPATH; verify every file and matching source blob, launcher self-check/child launch, real client CLI and actual production-object display/gamepad harness with the extracted DLLs. Recheck if any byte changes.
+- Publication is a separate authorized step: one current Original-series ZIP in the existing release hub, `make_latest=false` to preserve unrelated application latest selection. Verify an anonymous full download against SHA256 before retiring old Mirror distributions. Never change repository visibility or unrelated OTA/main files.
 
-1. Review app/test/build changes and `git diff --check`; regenerate the full binary-safe patch from pinned upstream to the complete `scrcpy/`tree, including added files. Never publish private workspace notes/credentials/caches.
-2. Create `release/v1.2.0-verification.json` from the actual current native/Windows/sanitizer results, binary hashes and build-input digest. It must clearly say physical-device testing isfalse.
-3. Commit explicitly selected source paths (never blind `git add -A`), preserving old history/tags. The packager rejects dirty source, stale digests, stale binaries or missing/current test evidence.
-4. Run:
+## Test limits
 
-```sh
-python3 package-release.py \
-  --native-log /absolute/path/to/current-native-verification.log \
-  --safety-sanitizer-log /absolute/path/to/current-safety-sanitizer.log
-```
-
-The source commit is written in the ZIP'sroot `MANIFEST.json`/`VERIFICATION.json`, not into its own tracked tree. The packager reapplies the full patch to `git archive` of exact upstream and compares every path/byte; includes full tracked source/dependency sources/licenses; scans for high-confidence credentials/private paths; and writes per-file checksums plus a versioned ZIPreceipt. It uses fixed ZIPtimestamps for determinism; they are **not actual build-date evidence**.
-
-5. Fresh-extract the finalZIP to a Unicode/spaces path in a **new** Wineprefix, with **no WINEPATH**, verify every checksum/source blob and rerun actual runtime/launcher/screen/input/decoder checks using extracted DLLs. Do not distribute a changed ZIP after these checks without repeating them.
-6. If authorized, push only to the existing private `latchidz/LATCHI-MIRROR`, preserve immutable oldtags/releases, upload public software/checksum only through existing public `LATCHI-RELEASES` with `make_latest=false`, preserve unrelated OTA/main files, and verify anonymous direct-download size/hash. Publication is a separate verified operation, not something the packager fabricates.
-
-## Limits
-
-No connected physical Windows/Android/USB/audio/GPU/controller/game is available in the software test environment. Software tests do not establish universal smoothness, measured end-to-end latency, firmware compatibility, signing or antivirus clearance. The official comparison mode is deliberately unmodified and therefore has no LATCHIHUD/cover/custom input-safety extensions.
+No physical Windows/phone/USB/GPU/audio/gamepad/GameHub device was connected. A Wine pass is not real-driver certification. No universal smoothness, measured latency improvement, zero latency, anti-cheat bypass, root/ROM workaround, digital signature or antivirus clearance is claimed.

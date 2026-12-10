@@ -1,4 +1,3 @@
-/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 #include "gamepad_uhid.h"
 
 #include <assert.h>
@@ -57,7 +56,7 @@ sc_gamepad_uhid_send_close(struct sc_gamepad_uhid *gamepad,
                            const struct sc_hid_close *hid_close) {
     struct sc_control_msg msg;
     msg.type = SC_CONTROL_MSG_TYPE_UHID_DESTROY;
-    msg.uhid_destroy.id = hid_close->hid_id;
+    msg.uhid_create.id = hid_close->hid_id;
 
     if (!sc_controller_push_msg(gamepad->controller, &msg)) {
         LOGE("Could not push UHID_DESTROY message (gamepad)");
@@ -81,9 +80,6 @@ sc_gamepad_processor_process_gamepad_added(struct sc_gamepad_processor *gp,
     LOGI("Gamepad added: [%" PRIu32 "] %s", event->gamepad_id, name);
 
     sc_gamepad_uhid_send_open(gamepad, &hid_open);
-    struct sc_hid_input input;
-    if (sc_hid_gamepad_generate_reset(&gamepad->hid, &input, event->gamepad_id))
-        sc_gamepad_uhid_send_input(gamepad, &input, "initial neutral");
 }
 
 static void
@@ -131,14 +127,6 @@ sc_gamepad_processor_process_gamepad_button(struct sc_gamepad_processor *gp,
 
 }
 
-static void
-sc_gamepad_uhid_reset(struct sc_gamepad_processor *gp, uint32_t id) {
-    struct sc_gamepad_uhid *gamepad = DOWNCAST(gp);
-    struct sc_hid_input input;
-    if (sc_hid_gamepad_generate_reset(&gamepad->hid, &input, id))
-        sc_gamepad_uhid_send_input(gamepad, &input, "gamepad neutral");
-}
-
 void
 sc_gamepad_uhid_init(struct sc_gamepad_uhid *gamepad,
                      struct sc_controller *controller) {
@@ -147,7 +135,6 @@ sc_gamepad_uhid_init(struct sc_gamepad_uhid *gamepad,
     gamepad->controller = controller;
 
     static const struct sc_gamepad_processor_ops ops = {
-        .process_gamepad_reset = sc_gamepad_uhid_reset,
         .process_gamepad_added = sc_gamepad_processor_process_gamepad_added,
         .process_gamepad_removed = sc_gamepad_processor_process_gamepad_removed,
         .process_gamepad_axis = sc_gamepad_processor_process_gamepad_axis,

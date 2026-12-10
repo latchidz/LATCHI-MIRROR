@@ -1,4 +1,3 @@
-/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
 #include "cli.h"
 
 #include <assert.h>
@@ -838,14 +837,13 @@ static const struct sc_option options[] = {
         .argdesc = "mode",
         .text = "Set the render-fit mode to configure how the rendering fits "
                 "the window.\n"
-                "Possible values are \"letterbox\", \"cover\", \"stretched\" and "
+                "Possible values are \"letterbox\", \"stretched\" and "
                 "\"unscaled\".\n"
                 "\"letterbox\": preserve the aspect ratio and fit the window "
                 "as best as possible (black bars are added either at the top "
                 "and bottom or at the sides if needed).\n"
                 "\"stretched\": fit the window without preserving the aspect "
                 "ratio.\n"
-                "\"cover\": fill with centered cropping, preserving aspect ratio.\n"
                 "\"unscaled\": render the display without scaling.\n"
                 "Default is \"letterbox\", unless --flex-display is set, in "
                 "which case it is \"unscaled\".",
@@ -2487,11 +2485,6 @@ parse_render_fit(const char *optarg, enum sc_render_fit *mode) {
         return true;
     }
 
-    if (!strcmp(optarg, "cover")) {
-        *mode = SC_RENDER_FIT_COVER;
-        return true;
-    }
-
     if (!strcmp(optarg, "stretched")) {
         *mode = SC_RENDER_FIT_STRETCHED;
         return true;
@@ -2502,7 +2495,7 @@ parse_render_fit(const char *optarg, enum sc_render_fit *mode) {
         return true;
     }
 
-    LOGE("Unsupported render-fit: %s (expected letterbox, cover, stretched or "
+    LOGE("Unsupported render-fit: %s (expected letterbox, stretched or "
          "unscaled)", optarg);
     return false;
 }

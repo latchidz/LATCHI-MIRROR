@@ -1,4 +1,3 @@
-/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 #ifndef SC_HID_GAMEPAD_H
 #define SC_HID_GAMEPAD_H
 
@@ -52,8 +51,4 @@ sc_hid_gamepad_generate_input_from_axis(struct sc_hid_gamepad *hid,
                                         struct sc_hid_input *hid_input,
                                 const struct sc_gamepad_axis_event *event);
 
-/* LATCHI: all sticks centred, triggers/buttons/hat released. */
-bool sc_hid_gamepad_generate_reset(struct sc_hid_gamepad *hid,
-                                   struct sc_hid_input *input,
-                                   uint32_t gamepad_id);
 #endif

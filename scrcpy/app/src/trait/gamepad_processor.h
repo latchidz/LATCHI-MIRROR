@@ -1,4 +1,3 @@
-/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 #ifndef SC_GAMEPAD_PROCESSOR_H
 #define SC_GAMEPAD_PROCESSOR_H
 
@@ -16,10 +15,6 @@ struct sc_gamepad_processor {
 };
 
 struct sc_gamepad_processor_ops {
-    /* LATCHI optional complete neutral report, used on focus/pause/recovery. */
-    void (*process_gamepad_reset)(struct sc_gamepad_processor *gp,
-                                  uint32_t gamepad_id);
-
 
     /**
      * Process a gamepad device added event

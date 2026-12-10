@@ -1,37 +1,48 @@
-LATCHI Mirror 1.1.0 / Windows x64
+LATCHI Mirror Original Edition 1.0.0 / Windows Intel-AMD x64
 
-This is an independent modified distribution of scrcpy 5.0.1 (Apache-2.0).
-Original source: https://github.com/Genymobile/scrcpy
-Original copyright notices are retained in LICENSE.txt and the complete source.
-New LATCHI code is Apache-2.0. No affiliation or endorsement is claimed.
+Independent display-only fork of scrcpy 5.0.1 (Apache-2.0).
+Upstream: https://github.com/Genymobile/scrcpy
+Commit: a60891aea193d92e7e5c3942700eca63f9d19a5f
+All original authors, copyright notices, licenses and build scripts are retained.
+New LATCHI source is Apache-2.0. No affiliation or endorsement is implied.
+Product version1.0.0 is not the upstream protocol/version5.0.1.
 
-Runtime DLLs and Android server are byte-identical to the verified official
-scrcpy-win64-v5.0.1 assets. Only the PC client is modified; the launcher is new.
+The PC client is rebuilt with a floating display panel and Fill geometry.
+Android server, official ADB helpers and runtime DLLs are UNMODIFIED official
+scrcpy-win64-v5.0.1 artifacts. A tiny native x64 USB/UHID launcher is added.
+No comparison engine, old custom input/decoder/recovery/color code is bundled.
 
-FFmpeg 9.0.2: LGPL 2.1 or later, confirmed by the actual shipped avcodec DLL.
-  Full original source: _source/latchi-mirror/third-party/sources/ffmpeg-9.0.2.tar.xz
-  Actual configuration and license: licenses/FFmpeg-*
-  Upstream matching build scripts: _source/latchi-mirror/scrcpy/app/deps/
-  The DLLs remain dynamically linked and replaceable with ABI-compatible builds.
-  Source includes the original copyright and non-LGPL per-file notices.
+FFmpeg 9.0.2: LGPL2.1-or-later (confirmed from the actual official avcodec DLL).
+  Full original source: source/third-party/sources/ffmpeg-9.0.2.tar.xz
+  License/configuration: licenses/FFmpeg-*
+  Matching official build recipes: source/scrcpy/app/deps/
+  DLLs remain dynamically linked and replaceable with ABI-compatible builds.
+  All per-file copyright and non-LGPL notices remain in the source archive.
   Where relevant, this software is based in part on work of the Independent
-  JPEG Group. No changes to IJG-derived FFmpeg files were made here.
-libusb 1.0.30: LGPL 2.1 or later. Full original source is included.
-SDL 3.4.18: zlib license; unmodified source URL/hash pinned in prepare_sdk.py.
-dav1d 1.5.4: BSD-2-Clause (plus upstream file notices); source/COPYING included.
-zlib: zlib license; notice included for the runtime dependency.
-Google platform-tools 37.0.1: original aggregate NOTICE.txt included, covering
-  ADB and its bundled components. These three official helper binaries are x86
-  even in upstream's win64 distribution; standard Windows x64 supports them.
-MinGW-w64 CRT: notices in licenses/MinGW-w64-copyright.txt.
-GCC libgcc/libstdc++: GPL with GCC Runtime Library Exception3.1; the full exception
-  and notices are in licenses/GCC-and-libstdc++-copyright.txt. Launcher statically
-  links these runtime portions under the exception; no extra C++ DLL is needed.
+  JPEG Group. No IJG-derived FFmpeg files were modified here.
+libusb 1.0.30: LGPL2.1-or-later. Original source archive and license included.
+SDL 3.4.18: zlib license, included; exact source URL/hash in prepare_sdk.py.
+dav1d 1.5.4: BSD2-Clause and per-file notices. Original source/COPYING included.
+zlib: original zlib notice included for the official runtime dependency.
+Google platform-tools37.0.1: original aggregate NOTICE in licenses/ covers ADB
+  and bundled components. Official adb.exe/AdbWinApi.dll/AdbWinUsbApi.dll are
+  x86 even in upstream's win64 distribution; Windows x64 supports these.
+  The LATCHI launcher and scrcpy client/multimedia DLLs are x64 only.
+MinGW-w64 CRT: licenses/MinGW-w64-copyright.txt.
+GCC libgcc/libstdc++: GPL with GCC Runtime Library Exception3.1. Exception and
+  notices in licenses/GCC-and-libstdc++-copyright.txt. The launcher statically
+  links these portions under that exception; no separate C++ runtime DLL needed.
 Windows system DLLs/fonts are not redistributed.
 
-The full modified client and native launcher source/build instructions are under
-_source/latchi-mirror. The source tarballs are original verified downloads, and
-all upstream dependency build scripts are preserved. You may inspect, modify,
-rebuild, and relink within the applicable licenses. No anti-relinking restriction
-or locked-down installer is imposed. Hardware/phone operation and zero latency
-are not certified. See VERIFICATION.json and README-AR.md for precise limits.
+Complete corresponding modified client/native launcher/build/patch source is
+in source/. Original LGPL dependency archives are in source/third-party/sources/;
+matching upstream dependency build scripts are retained. You may inspect,
+modify, rebuild and relink under the applicable licenses; no anti-relinking
+restriction or locked-down installer is imposed. Distribution contains no
+private workspace notes, credentials or unrelated project source.
+
+UHID controller identity is the stock Microsoft X-Box 360 Pad /045e:028e.
+This is a virtual HID descriptor, not Microsoft endorsement or raw passthrough
+of all proprietary controller functions. Android permissions and app support
+are required. GameHub/physical hardware/end-to-end latency are not certified.
+See README-AR.md and VERIFICATION.json for exact test limits.

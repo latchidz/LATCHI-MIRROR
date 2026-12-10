@@ -1,11 +1,6 @@
-# LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md.
 src = [
     'src/main.c',
-    'src/mirror_geometry.c',
-    'src/mirror_controls.c',
-    'src/mirror_safety.c',
-    'src/mirror_demo.c',
-    'src/mirror_renderer.c',
+    'src/latchi_panel.c',
     'src/adb/adb.c',
     'src/adb/adb_device.c',
     'src/adb/adb_parser.c',
@@ -156,9 +151,6 @@ dependencies = [
     dependency('sdl3', version: '>= 3.2.0', static: static),
 ]
 
-# LATCHI geometry/UI math.
-dependencies += cc.find_library('m', required: false)
-
 if v4l2_support
     dependencies += dependency('libavdevice', static: static)
 endif
@@ -278,29 +270,6 @@ endif
 # do not build tests in release (assertions would not be executed at all)
 if get_option('buildtype') == 'debug'
     tests = [
-        ['test_mirror_safety', [
-            'tests/test_mirror_safety.c',
-            'src/mirror_safety.c',
-            'src/hid/hid_gamepad.c',
-            'src/control_msg.c',
-            'src/util/memory.c',
-            'src/util/str.c',
-            'src/util/strbuf.c',
-        ]],
-        ['test_mirror_h264_recovery', [
-            'tests/test_mirror_h264_recovery.c',
-            'src/mirror_latency.c',
-            'src/util/memory.c',
-        ]],
-        ['test_mirror_geometry', [
-            'tests/test_mirror_geometry.c',
-            'src/mirror_geometry.c',
-        ]],
-        ['test_mirror_latency', [
-            'tests/test_mirror_latency.c',
-            'src/mirror_latency.c',
-            'src/util/memory.c',
-        ]],
         ['test_adb_parser', [
             'tests/test_adb_parser.c',
             'src/adb/adb_device.c',

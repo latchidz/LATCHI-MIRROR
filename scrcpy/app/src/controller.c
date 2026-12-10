@@ -1,10 +1,8 @@
-/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 #include "controller.h"
 
 #include <assert.h>
 
 #include "util/log.h"
-#include "mirror_safety.h"
 
 // Drop droppable events above this limit
 #define SC_CONTROL_MSG_QUEUE_LIMIT 60
@@ -58,14 +56,6 @@ sc_controller_init(struct sc_controller *controller, sc_socket control_socket,
         return false;
     }
 
-    if (!sc_cond_init(&controller->drain_cond)) {
-        sc_cond_destroy(&controller->msg_cond);
-        sc_mutex_destroy(&controller->mutex);
-        sc_receiver_destroy(&controller->receiver);
-        sc_vecdeque_destroy(&controller->queue);
-        return false;
-    }
-    controller->sending = false;
     controller->control_socket = control_socket;
     controller->stopped = false;
 
@@ -89,7 +79,6 @@ sc_controller_configure(struct sc_controller *controller,
 
 void
 sc_controller_destroy(struct sc_controller *controller) {
-    sc_cond_destroy(&controller->drain_cond);
     sc_cond_destroy(&controller->msg_cond);
     sc_mutex_destroy(&controller->mutex);
 
@@ -112,14 +101,6 @@ sc_controller_push_msg(struct sc_controller *controller,
     bool pushed = false;
 
     sc_mutex_lock(&controller->mutex);
-    if (controller->stopped) {
-        sc_mutex_unlock(&controller->mutex);
-        return false;
-    }
-    if (sc_mirror_coalesce_gamepad(&controller->queue, msg)) {
-        sc_mutex_unlock(&controller->mutex);
-        return true;
-    }
     size_t size = sc_vecdeque_size(&controller->queue);
     if (size < SC_CONTROL_MSG_QUEUE_LIMIT) {
         bool was_empty = sc_vecdeque_is_empty(&controller->queue);
@@ -212,7 +193,6 @@ run_controller(void *data) {
         } else {
             msg = sc_vecdeque_pop(&controller->queue);
         }
-        controller->sending = true;
         sc_mutex_unlock(&controller->mutex);
 
         if (sc_get_log_level() <= SC_LOG_LEVEL_VERBOSE) {
@@ -222,11 +202,6 @@ run_controller(void *data) {
         bool eos;
         bool ok = process_msg(controller, &msg, &eos);
         sc_control_msg_destroy(&msg);
-        sc_mutex_lock(&controller->mutex);
-        controller->sending = false;
-        if (!ok) controller->stopped = true;
-        sc_cond_broadcast(&controller->drain_cond);
-        sc_mutex_unlock(&controller->mutex);
         if (!ok) {
             if (eos) {
                 LOGD("Controller stopped (socket closed)");
@@ -266,7 +241,6 @@ sc_controller_stop(struct sc_controller *controller) {
     sc_mutex_lock(&controller->mutex);
     controller->stopped = true;
     sc_cond_signal(&controller->msg_cond);
-    sc_cond_broadcast(&controller->drain_cond);
     sc_mutex_unlock(&controller->mutex);
 }
 
@@ -274,17 +248,4 @@ void
 sc_controller_join(struct sc_controller *controller) {
     sc_thread_join(&controller->thread, NULL);
     sc_receiver_join(&controller->receiver);
-}
-
-bool
-sc_controller_flush(struct sc_controller *controller, sc_tick timeout) {
-    sc_tick deadline = sc_tick_now() + timeout;
-    sc_mutex_lock(&controller->mutex);
-    while (!controller->stopped && (controller->sending
-            || !sc_vecdeque_is_empty(&controller->queue))) {
-        if (!sc_cond_timedwait(&controller->drain_cond, &controller->mutex, deadline)) break;
-    }
-    bool drained = !controller->sending && sc_vecdeque_is_empty(&controller->queue);
-    sc_mutex_unlock(&controller->mutex);
-    return drained;
 }

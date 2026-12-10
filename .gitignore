@@ -1,26 +1,12 @@
-# Generated artifacts and local tools
 .cache/
 __pycache__/
 *.pyc
-/build/
-/dist/
-/out/
-/package/
-/node_modules/
 *.log
-*.tmp
-# Never commit credentials or private operational notes
-.env
-.env.*
-!.env.example
 .netrc
-.git-credentials
+.env
 credentials.json
-key.properties
-*.jks
-*.keystore
-/skills/
-/memory/
-/work-notes/
-Arena work.md
-WORKSPACE_MEMORY.md
+work-notes/
+memory/
+skills/
+node_modules/
+build/

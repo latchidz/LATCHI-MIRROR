@@ -2,8 +2,8 @@
 1 ICON "mirror.ico"
 1 RT_MANIFEST "launcher.manifest"
 1 VERSIONINFO
- FILEVERSION 1,2,0,0
- PRODUCTVERSION 1,2,0,0
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
  FILEFLAGSMASK 0x3fL
  FILEOS 0x40004L
  FILETYPE 0x1L
@@ -13,12 +13,12 @@ BEGIN
   BLOCK "040904B0"
   BEGIN
    VALUE "CompanyName", "LATCHI"
-   VALUE "FileDescription", "LATCHI Mirror - Native Windows x64 launcher"
-   VALUE "FileVersion", "1.2.0"
-   VALUE "InternalName", "LATCHI Mirror"
+   VALUE "FileDescription", "LATCHI Mirror Original - USB / stock UHID launcher"
+   VALUE "FileVersion", "1.0.0"
+   VALUE "InternalName", "LATCHI Mirror Original"
    VALUE "OriginalFilename", "LATCHI Mirror.exe"
-   VALUE "ProductName", "LATCHI Mirror (scrcpy-based)"
-   VALUE "ProductVersion", "1.2.0"
+   VALUE "ProductName", "LATCHI Mirror Original Edition"
+   VALUE "ProductVersion", "1.0.0"
   END
  END
  BLOCK "VarFileInfo"

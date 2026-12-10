@@ -1,4 +1,3 @@
-/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 #ifndef SCRCPY_H
 #define SCRCPY_H
 
@@ -15,8 +14,6 @@ enum scrcpy_exit_code {
 
     // Device was disconnected while running
     SCRCPY_EXIT_DISCONNECTED,
-    // LATCHI: renderer/decoder stalled, caller may rebuild the session safely.
-    SCRCPY_EXIT_MIRROR_RECOVER = 75,
 };
 
 enum scrcpy_exit_code

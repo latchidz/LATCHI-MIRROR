@@ -1,4 +1,3 @@
-/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
 #include "common.h"
 
 #include <assert.h>
@@ -150,34 +149,6 @@ static void test_parse_shortcut_mods(void) {
     assert(!ok);
 }
 
-/* LATCHI: the launcher profiles and new crop mode must parse upstream CLI. */
-static void test_mirror_launch_profiles(void) {
-    const char *sizes[] = {"640", "960", "1280", "1920"};
-    const char *fits[] = {"letterbox", "cover", "stretched"};
-    for (unsigned i = 0; i < 4; ++i) {
-        for (unsigned j = 0; j < 3; ++j) {
-            struct scrcpy_cli_args args = {.opts = scrcpy_options_default};
-            char *av[] = {"scrcpy", "--video-codec=h264", "--max-size",
-                (char *) sizes[i], "--max-fps=60", "--video-bit-rate=4M",
-                "--video-buffer=0", "--print-fps",
-                "--no-mipmaps", "--no-window-aspect-ratio-lock",
-                "--no-terminal-title", "--window-title=LATCHI Mirror",
-                "--render-fit", (char *) fits[j],
-                "--hwdec=auto", "--fullscreen", "--select-usb"};
-            bool ok = scrcpy_parse_args(&args, ARRAY_LEN(av), av);
-            assert(ok);
-            assert(args.opts.video_buffer == 0);
-            assert(!args.opts.video_encoder && !args.opts.video_codec_options);
-            assert(!args.opts.render_driver);
-            assert(args.opts.fullscreen && !args.opts.mipmaps);
-            assert(args.opts.select_usb);
-            assert(args.opts.video_codec == SC_CODEC_H264);
-            assert(args.opts.render_fit == (j == 0 ? SC_RENDER_FIT_LETTERBOX
-                : j == 1 ? SC_RENDER_FIT_COVER : SC_RENDER_FIT_STRETCHED));
-        }
-    }
-}
-
 int main(int argc, char *argv[]) {
     (void) argc;
     (void) argv;
@@ -187,6 +158,5 @@ int main(int argc, char *argv[]) {
     test_options();
     test_options2();
     test_parse_shortcut_mods();
-    test_mirror_launch_profiles();
     return 0;
 }

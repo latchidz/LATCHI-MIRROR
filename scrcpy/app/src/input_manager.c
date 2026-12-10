@@ -1,4 +1,3 @@
-/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
 #include "input_manager.h"
 
 #include <assert.h>
@@ -11,7 +10,6 @@
 #include "events.h"
 #include "input_events.h"
 #include "screen.h"
-#include "mirror_safety.h"
 #include "shortcut_mod.h"
 #include "util/log.h"
 #include "util/sdl.h"
@@ -51,14 +49,6 @@ sc_input_manager_init(struct sc_input_manager *im,
     im->next_sequence = 1; // 0 is reserved for SC_SEQUENCE_INVALID
 
     im->disconnected = false;
-    im->focused = true;
-    im->suspended = false;
-    im->deadzone = sc_mirror_deadzone_from_env();
-    im->last_interaction = 0;
-    memset(im->gamepads, 0, sizeof(im->gamepads));
-    memset(im->key_held, 0, sizeof(im->key_held));
-    memset(&im->last_mouse_click, 0, sizeof(im->last_mouse_click));
-    memset(im->touches, 0, sizeof(im->touches));
 }
 
 static void
@@ -362,7 +352,7 @@ apply_orientation_transform(struct sc_input_manager *im,
 static void
 sc_input_manager_process_text_input(struct sc_input_manager *im,
                                     const SDL_TextInputEvent *event) {
-    if (im->camera || !im->kp || im->screen->paused || im->suspended || !im->focused || im->disconnected) {
+    if (im->camera || !im->kp || im->screen->paused || im->disconnected) {
         return;
     }
 
@@ -428,7 +418,7 @@ sc_input_manager_process_key(struct sc_input_manager *im,
 
     // controller is NULL if --no-control is requested
     bool control = im->controller;
-    bool paused = im->screen->paused || im->suspended || !im->focused;
+    bool paused = im->screen->paused;
     bool video = im->screen->video;
     bool disconnected = im->disconnected;
 
@@ -734,11 +724,6 @@ sc_input_manager_process_key(struct sc_input_manager *im,
 
     assert(im->kp->ops->process_key);
     im->kp->ops->process_key(im->kp, &evt, ack_to_wait);
-    if ((unsigned) event->scancode < SDL_SCANCODE_COUNT) {
-        im->key_held[event->scancode] = evt.action == SC_ACTION_DOWN;
-        im->held_keys[event->scancode] = evt;
-    }
-    im->last_interaction = SDL_GetTicks();
 }
 
 static struct sc_position
@@ -761,7 +746,7 @@ sc_input_manager_get_position(struct sc_input_manager *im, int32_t x,
 static void
 sc_input_manager_process_mouse_motion(struct sc_input_manager *im,
                                       const SDL_MouseMotionEvent *event) {
-    if (im->camera || !im->mp || im->screen->paused || im->suspended || !im->focused || im->disconnected) {
+    if (im->camera || !im->mp || im->screen->paused || im->disconnected) {
         return;
     }
 
@@ -781,9 +766,6 @@ sc_input_manager_process_mouse_motion(struct sc_input_manager *im,
 
     assert(im->mp->ops->process_mouse_motion);
     im->mp->ops->process_mouse_motion(im->mp, &evt);
-    im->last_mouse_click.position = evt.position;
-    if (im->mouse_buttons_state || im->mp->relative_mode)
-        im->last_interaction = SDL_GetTicks();
 
     // vfinger must never be used in relative mode
     assert(!im->mp->relative_mode || !im->vfinger_down);
@@ -803,7 +785,7 @@ sc_input_manager_process_mouse_motion(struct sc_input_manager *im,
 static void
 sc_input_manager_process_touch(struct sc_input_manager *im,
                                const SDL_TouchFingerEvent *event) {
-    if (im->camera || !im->mp || im->screen->paused || im->suspended || !im->focused || im->disconnected) {
+    if (im->camera || !im->mp || im->screen->paused || im->disconnected) {
         return;
     }
 
@@ -830,15 +812,6 @@ sc_input_manager_process_touch(struct sc_input_manager *im,
     };
 
     im->mp->ops->process_touch(im->mp, &evt);
-    for (size_t i = 0; i < ARRAY_LEN(im->touches); ++i) {
-        if ((im->touches[i].active && im->touches[i].event.pointer_id == evt.pointer_id)
-                || (!im->touches[i].active && evt.action == SC_TOUCH_ACTION_DOWN)) {
-            im->touches[i].event = evt;
-            im->touches[i].active = evt.action != SC_TOUCH_ACTION_UP;
-            break;
-        }
-    }
-    im->last_interaction = SDL_GetTicks();
 }
 
 static enum sc_mouse_binding
@@ -876,7 +849,7 @@ sc_input_manager_process_mouse_button(struct sc_input_manager *im,
     }
 
     bool control = im->controller;
-    bool paused = im->screen->paused || im->suspended || !im->focused;
+    bool paused = im->screen->paused;
     bool down = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
 
     enum sc_mouse_button button = sc_mouse_button_from_sdl(event->button);
@@ -979,8 +952,6 @@ sc_input_manager_process_mouse_button(struct sc_input_manager *im,
 
     assert(im->mp->ops->process_mouse_click);
     im->mp->ops->process_mouse_click(im->mp, &evt);
-    im->last_mouse_click = evt;
-    im->last_interaction = SDL_GetTicks();
 
     if (im->mp->relative_mode) {
         assert(!im->vfinger_down); // vfinger must not be used in relative mode
@@ -1038,7 +1009,7 @@ sc_input_manager_process_mouse_button(struct sc_input_manager *im,
 static void
 sc_input_manager_process_mouse_wheel(struct sc_input_manager *im,
                                      const SDL_MouseWheelEvent *event) {
-    if (im->camera || !im->kp || im->screen->paused || im->suspended || !im->focused || im->disconnected) {
+    if (im->camera || !im->kp || im->screen->paused || im->disconnected) {
         return;
     }
 
@@ -1063,181 +1034,91 @@ sc_input_manager_process_mouse_wheel(struct sc_input_manager *im,
     im->mp->ops->process_mouse_scroll(im->mp, &evt);
 }
 
-static int
-find_gamepad(struct sc_input_manager *im, uint32_t id) {
-    for (unsigned i = 0; i < SC_MAX_GAMEPADS; ++i)
-        if (im->gamepads[i].id == id) return (int) i;
-    return -1;
-}
-
 static void
 sc_input_manager_process_gamepad_device(struct sc_input_manager *im,
-                                        const SDL_GamepadDeviceEvent *event) {
-    if (im->camera || !im->gp || im->disconnected) return;
-    int idx = find_gamepad(im, event->which);
-    if (event->type == SDL_EVENT_GAMEPAD_ADDED) {
-        if (idx >= 0) return; // SDL3 startup/hotplug duplicate, already owned
-        idx = find_gamepad(im, 0);
-        if (idx < 0) { LOGW("LATCHI: gamepad limit reached"); return; }
-        SDL_Gamepad *handle = SDL_OpenGamepad(event->which);
-        if (!handle) { LOGW("Could not open gamepad: %s", SDL_GetError()); return; }
-        memset(&im->gamepads[idx], 0, sizeof(im->gamepads[idx]));
-        im->gamepads[idx].handle = handle;
-        im->gamepads[idx].id = event->which;
-        struct sc_gamepad_device_event evt = {.gamepad_id = event->which};
-        im->gp->ops->process_gamepad_added(im->gp, &evt);
-    } else if (event->type == SDL_EVENT_GAMEPAD_REMOVED && idx >= 0) {
-        if (im->gp->ops->process_gamepad_reset)
-            im->gp->ops->process_gamepad_reset(im->gp, event->which);
-        struct sc_gamepad_device_event evt = {.gamepad_id = event->which};
-        im->gp->ops->process_gamepad_removed(im->gp, &evt);
-        SDL_CloseGamepad(im->gamepads[idx].handle);
-        memset(&im->gamepads[idx], 0, sizeof(im->gamepads[idx]));
-    }
-}
+                                       const SDL_GamepadDeviceEvent *event) {
+    // Handle device added or removed even if paused
 
-void
-sc_input_manager_sync_gamepads(struct sc_input_manager *im) {
-    if (!im->gp || im->camera || im->disconnected) return;
-    int count = 0;
-    SDL_JoystickID *ids = SDL_GetGamepads(&count);
-    if (!ids) { LOGW("Could not list connected gamepads: %s", SDL_GetError()); return; }
-    for (int i = 0; i < count; ++i) {
-        SDL_GamepadDeviceEvent event = {0};
-        event.type = SDL_EVENT_GAMEPAD_ADDED;
-        event.which = ids[i];
-        // Ownership check makes pending SDL3 notifications idempotent.
-        sc_input_manager_process_gamepad_device(im, &event);
+    if (im->camera || !im->gp || im->disconnected) {
+        return;
     }
-    SDL_free(ids);
+
+    if (event->type == SDL_EVENT_GAMEPAD_ADDED) {
+        SDL_Gamepad *sdl_gamepad = SDL_OpenGamepad(event->which);
+        if (!sdl_gamepad) {
+            LOGW("Could not open gamepad: %s", SDL_GetError());
+            return;
+        }
+
+        SDL_Joystick *joystick = SDL_GetGamepadJoystick(sdl_gamepad);
+        if (!joystick) {
+            LOGW("Could not get gamepad joystick: %s", SDL_GetError());
+            SDL_CloseGamepad(sdl_gamepad);
+            return;
+        }
+
+        struct sc_gamepad_device_event evt = {
+            .gamepad_id = SDL_GetJoystickID(joystick),
+        };
+        im->gp->ops->process_gamepad_added(im->gp, &evt);
+    } else if (event->type == SDL_EVENT_GAMEPAD_REMOVED) {
+        SDL_JoystickID id = event->which;
+
+        SDL_Gamepad *sdl_gamepad = SDL_GetGamepadFromID(id);
+        if (sdl_gamepad) {
+            SDL_CloseGamepad(sdl_gamepad);
+        } else {
+            LOGW("Unknown gamepad device removed");
+        }
+
+        struct sc_gamepad_device_event evt = {
+            .gamepad_id = id,
+        };
+        im->gp->ops->process_gamepad_removed(im->gp, &evt);
+    } else {
+        // Nothing to do
+        return;
+    }
 }
 
 static void
 sc_input_manager_process_gamepad_axis(struct sc_input_manager *im,
-                                       const SDL_GamepadAxisEvent *event) {
-    if (im->camera || !im->gp || im->screen->paused || im->suspended
-            || !im->focused || im->disconnected) return;
-    int idx = find_gamepad(im, event->which);
-    if (idx < 0) return;
-    enum sc_gamepad_axis axis = sc_gamepad_axis_from_sdl(event->axis);
-    if (axis < 0 || axis >= 6) return;
-    int16_t value = axis <= SC_GAMEPAD_AXIS_RIGHTY
-                  ? sc_mirror_filter_axis(event->value, im->deadzone)
-                  : event->value < 983 ? 0 : event->value; // trigger noise <3%
-    uint8_t bit = (uint8_t) (1u << axis);
-    if (im->gamepads[idx].blocked_axes & bit) {
-        if (!value) im->gamepads[idx].blocked_axes &= ~bit;
-        return; // must recenter AFTER focus/safety reset
+                                      const SDL_GamepadAxisEvent *event) {
+    if (im->camera || !im->gp || im->screen->paused || im->disconnected) {
+        return;
     }
-    if (im->gamepads[idx].axes[axis] == value) return;
-    im->gamepads[idx].axes[axis] = value;
+
+    enum sc_gamepad_axis axis = sc_gamepad_axis_from_sdl(event->axis);
+    if (axis == SC_GAMEPAD_AXIS_UNKNOWN) {
+        return;
+    }
+
     struct sc_gamepad_axis_event evt = {
-        .gamepad_id = event->which, .axis = axis, .value = value,
+        .gamepad_id = event->which,
+        .axis = axis,
+        .value = event->value,
     };
     im->gp->ops->process_gamepad_axis(im->gp, &evt);
-    im->last_interaction = SDL_GetTicks();
 }
 
 static void
 sc_input_manager_process_gamepad_button(struct sc_input_manager *im,
-                                         const SDL_GamepadButtonEvent *event) {
-    if (im->camera || !im->gp || im->screen->paused || im->suspended
-            || !im->focused || im->disconnected) return;
-    int idx = find_gamepad(im, event->which);
-    if (idx < 0) return;
-    enum sc_gamepad_button button = sc_gamepad_button_from_sdl(event->button);
-    if (button < 0 || button >= 32) return;
-    uint32_t bit = UINT32_C(1) << button;
-    bool down = event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
-    if (im->gamepads[idx].blocked_buttons & bit) {
-        if (!down) im->gamepads[idx].blocked_buttons &= ~bit;
+                                       const SDL_GamepadButtonEvent *event) {
+    if (im->camera || !im->gp || im->screen->paused || im->disconnected) {
         return;
     }
-    if (!!(im->gamepads[idx].buttons & bit) == down) return;
-    if (down) im->gamepads[idx].buttons |= bit;
-    else im->gamepads[idx].buttons &= ~bit;
+
+    enum sc_gamepad_button button = sc_gamepad_button_from_sdl(event->button);
+    if (button == SC_GAMEPAD_BUTTON_UNKNOWN) {
+        return;
+    }
+
     struct sc_gamepad_button_event evt = {
         .gamepad_id = event->which,
-        .action = down ? SC_ACTION_DOWN : SC_ACTION_UP, .button = button,
+        .action = sc_action_from_sdl_gamepad_button_type(event->type),
+        .button = button,
     };
     im->gp->ops->process_gamepad_button(im->gp, &evt);
-    im->last_interaction = SDL_GetTicks();
-}
-
-void
-sc_input_manager_release_all(struct sc_input_manager *im) {
-    if (im->disconnected) return;
-    if (im->gp) for (unsigned i = 0; i < SC_MAX_GAMEPADS; ++i) {
-        if (!im->gamepads[i].id) continue;
-        if (im->gp->ops->process_gamepad_reset)
-            im->gp->ops->process_gamepad_reset(im->gp, im->gamepads[i].id);
-        for (unsigned j = 0; j < 6; ++j) {
-            if (im->gamepads[i].axes[j]) im->gamepads[i].blocked_axes |= 1u << j;
-            im->gamepads[i].axes[j] = 0;
-        }
-        im->gamepads[i].blocked_buttons |= im->gamepads[i].buttons;
-        im->gamepads[i].buttons = 0;
-    }
-    if (im->kp) for (unsigned i = 0; i < SDL_SCANCODE_COUNT; ++i) {
-        if (!im->key_held[i]) continue;
-        struct sc_key_event event = im->held_keys[i];
-        event.action = SC_ACTION_UP; event.repeat = false; event.mods_state = 0;
-        im->kp->ops->process_key(im->kp, &event, SC_SEQUENCE_INVALID);
-        im->key_held[i] = false;
-    }
-    if (im->mp && im->mp->ops->process_mouse_click) {
-        for (unsigned bit = 1; bit <= SC_MOUSE_BUTTON_X2; bit <<= 1) {
-            if (!(im->mouse_buttons_state & bit)) continue;
-            im->mouse_buttons_state &= ~bit;
-            struct sc_mouse_click_event evt = im->last_mouse_click;
-            evt.action = SC_ACTION_UP; evt.button = bit;
-            evt.buttons_state = im->mouse_buttons_state;
-            im->mp->ops->process_mouse_click(im->mp, &evt);
-        }
-        if (im->vfinger_down && im->controller) {
-            struct sc_point point = inverse_point(im->last_mouse_click.position.point,
-                im->screen->frame_size, im->vfinger_invert_x, im->vfinger_invert_y);
-            simulate_virtual_finger(im, AMOTION_EVENT_ACTION_UP, point);
-            im->vfinger_down = false;
-        }
-    }
-    if (im->mp && im->mp->ops->process_touch)
-        for (unsigned i = 0; i < ARRAY_LEN(im->touches); ++i) {
-            if (!im->touches[i].active) continue;
-            struct sc_touch_event evt = im->touches[i].event;
-            evt.action = SC_TOUCH_ACTION_UP; evt.pressure = 0;
-            im->mp->ops->process_touch(im->mp, &evt);
-            im->touches[i].active = false;
-        }
-    im->last_interaction = 0;
-}
-
-void
-sc_input_manager_set_suspended(struct sc_input_manager *im, bool suspended) {
-    if (suspended && !im->suspended) sc_input_manager_release_all(im);
-    im->suspended = suspended;
-}
-
-bool
-sc_input_manager_is_interacting(struct sc_input_manager *im, uint64_t now) {
-    if (im->disconnected || !im->focused || im->suspended) return false;
-    if (im->last_interaction && now - im->last_interaction <= 1500) return true;
-    if (im->mouse_buttons_state) return true;
-    for (unsigned i = 0; i < SDL_SCANCODE_COUNT; ++i)
-        if (im->key_held[i]) return true;
-    for (unsigned i = 0; i < SC_MAX_GAMEPADS; ++i) {
-        if (im->gamepads[i].buttons) return true;
-        for (unsigned j = 0; j < 6; ++j) if (im->gamepads[i].axes[j]) return true;
-    }
-    return false;
-}
-
-void
-sc_input_manager_destroy(struct sc_input_manager *im) {
-    for (unsigned i = 0; i < SC_MAX_GAMEPADS; ++i) {
-        if (im->gamepads[i].handle) SDL_CloseGamepad(im->gamepads[i].handle);
-        im->gamepads[i].handle = NULL; im->gamepads[i].id = 0;
-    }
 }
 
 static bool
@@ -1286,14 +1167,6 @@ void
 sc_input_manager_handle_event(struct sc_input_manager *im,
                               const SDL_Event *event) {
     switch (event->type) {
-        case SDL_EVENT_WINDOW_FOCUS_LOST:
-        case SDL_EVENT_WINDOW_MINIMIZED:
-            sc_input_manager_release_all(im);
-            im->focused = false;
-            break;
-        case SDL_EVENT_WINDOW_FOCUS_GAINED:
-            im->focused = true;
-            break;
         case SDL_EVENT_TEXT_INPUT:
             sc_input_manager_process_text_input(im, &event->text);
             break;

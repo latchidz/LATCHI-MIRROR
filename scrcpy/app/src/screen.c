@@ -1,5 +1,3 @@
-/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
-/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
 #include "screen.h"
 
 #include <assert.h>
@@ -8,7 +6,6 @@
 
 #include "events.h"
 #include "icon.h"
-#include "mirror_renderer.h"
 #include "options.h"
 #include "util/log.h"
 #include "util/sdl.h"
@@ -191,7 +188,7 @@ sc_screen_is_relative_mode(struct sc_screen *screen) {
 static void
 compute_content_rect(struct sc_size window_size, struct sc_size content_size,
                      bool is_icon, enum sc_render_fit render_fit,
-                     SDL_FRect *rect) {
+                     bool display_cover, SDL_FRect *rect) {
     // Only upscale video frames, not icon
     if (is_icon) {
         if (content_size.width <= window_size.width
@@ -203,6 +200,10 @@ compute_content_rect(struct sc_size window_size, struct sc_size content_size,
             rect->h = content_size.height;
             return;
         }
+    } else if (display_cover && sc_latchi_cover_rect(window_size.width,
+                    window_size.height, content_size.width, content_size.height,
+                    rect)) {
+        return; // GPU display transform only, encoded capture is unchanged.
     } else if (render_fit == SC_RENDER_FIT_UNSCALED) {
         // Cast to float first because input sizes are unsigned
         float x = ((float) window_size.width - content_size.width) / 2.f;
@@ -218,16 +219,6 @@ compute_content_rect(struct sc_size window_size, struct sc_size content_size,
         rect->w = window_size.width;
         rect->h = window_size.height;
         return;
-    }
-
-    if (!is_icon && render_fit == SC_RENDER_FIT_COVER) {
-        struct sc_mirror_rect r;
-        if (sc_mirror_compute_rect(window_size.width, window_size.height,
-                                    content_size.width, content_size.height,
-                                    SC_MIRROR_FILL, &r)) {
-            *rect = (SDL_FRect) {r.x, r.y, r.w, r.h};
-            return;
-        }
     }
 
     assert(is_icon || render_fit == SC_RENDER_FIT_LETTERBOX);
@@ -262,7 +253,7 @@ sc_screen_update_content_rect(struct sc_screen *screen) {
     struct sc_size window_size = sc_sdl_get_window_size(screen->window);
     compute_content_rect(window_size, screen->content_size,
                          screen->is_icon_active, screen->render_fit,
-                         &screen->rect);
+                         screen->latchi.mode == SC_LATCHI_FILL, &screen->rect);
 }
 
 // render the texture to the renderer
@@ -316,10 +307,6 @@ sc_screen_render(struct sc_screen *screen, bool update_content_rect) {
         srcrect = &frame_rect;
     }
 
-    if (!screen->is_icon_active) {
-        sc_mirror_controls_apply(&screen->mirror, texture);
-    }
-
     bool ok = false;
     if (orientation == SC_ORIENTATION_0) {
         // always align to a physical pixel
@@ -354,30 +341,16 @@ sc_screen_render(struct sc_screen *screen, bool update_content_rect) {
 
     if (!ok) {
         LOGE("Could not render texture: %s", SDL_GetError());
-        if (!screen->recovery_requested) {
-            screen->recovery_requested = true;
-            sc_push_event(SC_EVENT_MIRROR_RECOVER);
-        }
-    }
-
-    if (!screen->is_icon_active) {
-        sc_mirror_controls_tint(&screen->mirror, renderer, &geometry);
     }
 
 end:
     if (screen->video && !screen->disconnected) {
         struct sc_size ws = sc_sdl_get_window_size(screen->window);
-        sc_mirror_controls_layout(&screen->mirror, ws.width, ws.height);
-        sc_mirror_controls_draw(&screen->mirror, renderer);
+        sc_latchi_panel_layout(&screen->latchi, ws.width, ws.height);
+        sc_latchi_panel_draw(&screen->latchi, renderer,
+            SDL_GetWindowFlags(screen->window) & SDL_WINDOW_FULLSCREEN);
     }
-    screen->mirror.last_redraw = SDL_GetTicks();
-    if (!SDL_RenderPresent(renderer)) {
-        LOGE("LATCHI: render presentation failed: %s", SDL_GetError());
-        if (!screen->recovery_requested) {
-            screen->recovery_requested = true;
-            sc_push_event(SC_EVENT_MIRROR_RECOVER);
-        }
-    }
+    sc_sdl_render_present(renderer);
 }
 
 static void
@@ -554,11 +527,6 @@ sc_screen_frame_sink_push_session(struct sc_frame_sink *sink,
 bool
 sc_screen_init(struct sc_screen *screen,
                const struct sc_screen_params *params) {
-    memset(&screen->mirror, 0, sizeof(screen->mirror));
-    const char *recovery = getenv("LATCHI_AUTO_RECOVER");
-    sc_mirror_watchdog_init(&screen->watchdog, recovery && !strcmp(recovery, "1"),
-                            SDL_GetTicks());
-    screen->recovery_requested = false;
     screen->controller = params->controller;
 
     screen->resize_pending = false;
@@ -573,6 +541,8 @@ sc_screen_init(struct sc_screen *screen,
     screen->camera = params->camera;
     screen->window_aspect_ratio_lock = params->window_aspect_ratio_lock;
     screen->render_fit = params->render_fit;
+    sc_latchi_panel_init(&screen->latchi, params->window_aspect_ratio_lock,
+                          params->render_fit == SC_RENDER_FIT_STRETCHED);
     screen->flex_display = params->flex_display;
 
     screen->bg.r = (params->background_color >> 16) & 0xFF;
@@ -655,7 +625,7 @@ sc_screen_init(struct sc_screen *screen,
         goto error_destroy_fps_counter;
     }
 
-    screen->renderer = sc_mirror_create_renderer(screen->window);
+    screen->renderer = SDL_CreateRenderer(screen->window, NULL);
     if (!screen->renderer) {
         LOGE("Could not create renderer: %s", SDL_GetError());
         goto error_destroy_window;
@@ -777,12 +747,6 @@ sc_screen_init(struct sc_screen *screen,
     screen->open = false;
 #endif
 
-    sc_mirror_controls_init(&screen->mirror, true);
-    screen->mirror.fit = params->render_fit == SC_RENDER_FIT_COVER
-                      ? SC_MIRROR_FILL
-                      : params->render_fit == SC_RENDER_FIT_STRETCHED
-                      ? SC_MIRROR_STRETCH : SC_MIRROR_FIT;
-
     if (!screen->video) {
         // Show the window immediately
         screen->window_shown = true;
@@ -886,12 +850,6 @@ sc_screen_join(struct sc_screen *screen) {
 
 void
 sc_screen_destroy(struct sc_screen *screen) {
-#ifdef CONTINUOUS_RESIZING_WORKAROUND
-    // Do not let SDL's destroy/resize events render into already freed textures.
-    if (screen->video) SDL_RemoveEventWatch(event_watcher, screen);
-#endif
-    sc_input_manager_destroy(&screen->im);
-    sc_mirror_controls_destroy(&screen->mirror);
 #ifndef NDEBUG
     assert(!screen->open);
 #endif
@@ -1042,8 +1000,6 @@ sc_screen_apply_frame(struct sc_screen *screen, bool can_resize) {
     }
 
     sc_screen_render(screen, false);
-    if (!screen->recovery_requested)
-        sc_mirror_watchdog_frame(&screen->watchdog, SDL_GetTicks());
     return true;
 }
 
@@ -1106,7 +1062,6 @@ sc_screen_set_paused(struct sc_screen *screen, bool paused) {
     }
 
     screen->paused = paused;
-    sc_input_manager_set_suspended(&screen->im, paused || screen->mirror.panel);
 }
 
 void
@@ -1166,7 +1121,6 @@ sc_screen_resize_to_fit(struct sc_screen *screen) {
         return;
     }
 
-    if (screen->render_fit == SC_RENDER_FIT_COVER) return;
     assert(screen->render_fit == SC_RENDER_FIT_LETTERBOX);
 
     struct sc_point point = sc_sdl_get_window_position(screen->window);
@@ -1228,43 +1182,34 @@ sc_disconnect_on_timeout(struct sc_disconnect *d, void *userdata) {
 
 void
 sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
-    if (screen->video && screen->window_shown && !screen->disconnected) {
+    // UI-only interception. Keyboard, gamepad, capture, decoder, audio and
+    // original event-loop implementations remain untouched official code.
+    bool pointer = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN
+                || event->type == SDL_EVENT_MOUSE_BUTTON_UP
+                || event->type == SDL_EVENT_MOUSE_MOTION
+                || event->type == SDL_EVENT_MOUSE_WHEEL
+                || event->type == SDL_EVENT_WINDOW_FOCUS_LOST;
+    if (pointer && screen->video && screen->window_shown && !screen->disconnected) {
         struct sc_size ws = sc_sdl_get_window_size(screen->window);
-        sc_mirror_controls_layout(&screen->mirror, ws.width, ws.height);
-        enum sc_mirror_action action;
-        if (sc_mirror_controls_event(&screen->mirror, event, &action)) {
-            sc_input_manager_set_suspended(&screen->im,
-                                           screen->paused || screen->mirror.panel);
-            if (action == SC_MIRROR_ACTION_RELEASE) {
-                sc_input_manager_release_all(&screen->im);
-                LOGI("LATCHI: F6 released PC input; recenter sticks before reuse");
-            } else if (action == SC_MIRROR_ACTION_RECOVER) {
-                sc_screen_request_video_reset(screen, SDL_GetTicks());
-            }
-            enum sc_mirror_fit fit = screen->mirror.fit;
-            if (screen->render_fit != SC_RENDER_FIT_UNSCALED
-                    || fit != SC_MIRROR_FIT) {
-                screen->render_fit = fit == SC_MIRROR_FILL ? SC_RENDER_FIT_COVER
-                                   : fit == SC_MIRROR_STRETCH ? SC_RENDER_FIT_STRETCHED
+        sc_latchi_panel_layout(&screen->latchi, ws.width, ws.height);
+        enum sc_latchi_action action;
+        if (sc_latchi_panel_event(&screen->latchi, event, &action)) {
+            if (action == SC_LATCHI_FULLSCREEN) {
+                sc_screen_toggle_fullscreen(screen); // original implementation
+            } else if (action == SC_LATCHI_FIT || action == SC_LATCHI_FILL
+                       || action == SC_LATCHI_STRETCH) {
+                screen->render_fit = action == SC_LATCHI_STRETCH
+                                   ? SC_RENDER_FIT_STRETCHED
                                    : SC_RENDER_FIT_LETTERBOX;
+                screen->window_aspect_ratio_lock = action == SC_LATCHI_FIT
+                                            && screen->latchi.initial_aspect_lock;
+                if (screen->window_aspect_ratio_lock) {
+                    set_aspect_ratio(screen, screen->content_size);
+                } else {
+                    SDL_SetWindowAspectRatio(screen->window, 0, 0);
+                }
             }
-            if (action == SC_MIRROR_ACTION_FULLSCREEN) {
-                sc_screen_toggle_fullscreen(screen);
-            } else if (action == SC_MIRROR_ACTION_EXIT_FULLSCREEN) {
-                if (SDL_GetWindowFlags(screen->window) & SDL_WINDOW_FULLSCREEN)
-                    sc_screen_toggle_fullscreen(screen);
-            } else if (action == SC_MIRROR_ACTION_QUIT) {
-                SDL_Event quit = {.type = SDL_EVENT_QUIT};
-                SDL_PushEvent(&quit);
-            }
-            if (screen->mirror.dirty
-                    && (event->type != SDL_EVENT_MOUSE_MOTION
-                        || SDL_GetTicks() - screen->mirror.last_redraw >= 16)) {
-                // Do not redraw at a gaming mouse's 1000Hz polling rate.
-                // Video frames are never delayed by this UI-only coalescing.
-                screen->mirror.dirty = false;
-                sc_screen_render(screen, true);
-            }
+            sc_screen_render(screen, true);
             return;
         }
     }
@@ -1290,11 +1235,7 @@ sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
         case SC_EVENT_NEW_FRAME: {
             bool ok = sc_screen_update_frame(screen);
             if (!ok) {
-                LOGE("Frame update failed");
-                if (!screen->recovery_requested) {
-                    screen->recovery_requested = true;
-                    sc_push_event(SC_EVENT_MIRROR_RECOVER);
-                }
+                LOGE("Frame update failed\n");
             }
             return;
         }
@@ -1353,14 +1294,6 @@ sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
             return;
     }
 
-    if (event->type == SDL_EVENT_WINDOW_FOCUS_LOST
-            || event->type == SDL_EVENT_WINDOW_MINIMIZED) {
-        // Run before relative-mouse capture consumes FOCUS_LOST.
-        sc_input_manager_handle_event(&screen->im, event);
-        if (sc_screen_is_relative_mode(screen))
-            sc_mouse_capture_handle_event(&screen->mc, event);
-        return;
-    }
     if (sc_screen_is_relative_mode(screen)
             && sc_mouse_capture_handle_event(&screen->mc, event)) {
         // The mouse capture handler consumed the event
@@ -1473,40 +1406,4 @@ sc_screen_convert_window_to_frame_coords(struct sc_screen *screen,
     }
 
     return result;
-}
-
-bool
-sc_screen_request_video_reset(struct sc_screen *screen, uint64_t now) {
-    if (!screen->video || screen->disconnected || screen->watchdog.pending) return false;
-    sc_input_manager_release_all(&screen->im);
-    if (!screen->controller) {
-        if (!screen->recovery_requested) {
-            screen->recovery_requested = true;
-            sc_push_event(SC_EVENT_MIRROR_RECOVER);
-        }
-        return false;
-    }
-    struct sc_control_msg msg = {.type = SC_CONTROL_MSG_TYPE_RESET_VIDEO};
-    if (!sc_controller_push_msg(screen->controller, &msg)) return false;
-    sc_mirror_watchdog_request(&screen->watchdog, now);
-    LOGW("LATCHI: requesting video reset; PC input neutralized");
-    return true;
-}
-
-bool
-sc_screen_poll_recovery(struct sc_screen *screen, uint64_t now) {
-    if (!screen->video || screen->disconnected || screen->recovery_requested)
-        return screen->recovery_requested;
-    bool eligible = !screen->paused && !screen->mirror.panel && screen->im.focused;
-    bool interacting = sc_input_manager_is_interacting(&screen->im, now);
-    enum sc_mirror_recovery_action action =
-        sc_mirror_watchdog_check(&screen->watchdog, now, eligible, interacting);
-    if (action == SC_MIRROR_RECOVERY_RESET) {
-        sc_screen_request_video_reset(screen, now);
-    } else if (action == SC_MIRROR_RECOVERY_RECONNECT) {
-        sc_input_manager_release_all(&screen->im);
-        LOGW("LATCHI: video reset timed out; requesting bounded launcher recovery");
-        return true;
-    }
-    return false;
 }

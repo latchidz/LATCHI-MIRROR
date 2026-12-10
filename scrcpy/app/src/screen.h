@@ -1,5 +1,3 @@
-/* LATCHI Mirror 1.1.0 modifications, Apache-2.0; see LATCHI-CHANGES.md. */
-/* LATCHI Mirror 1.0.0: modified distribution; see LATCHI-CHANGES.md. */
 #ifndef SC_SCREEN_H
 #define SC_SCREEN_H
 
@@ -13,14 +11,13 @@
 #include <libavutil/pixfmt.h>
 
 #include "controller.h"
+#include "latchi_panel.h"
 #include "coords.h"
 #include "disconnect.h"
 #include "fps_counter.h"
 #include "frame_buffer.h"
 #include "input_manager.h"
 #include "mouse_capture.h"
-#include "mirror_controls.h"
-#include "mirror_safety.h"
 #include "options.h"
 #include "texture.h"
 #include "trait/key_processor.h"
@@ -33,6 +30,8 @@
 #endif
 
 struct sc_screen {
+    struct sc_latchi_panel latchi; // display overlay only
+
     struct sc_frame_sink frame_sink; // frame sink trait
 
 #ifndef NDEBUG
@@ -79,9 +78,6 @@ struct sc_screen {
 #endif
 
     enum sc_render_fit render_fit;
-    struct sc_mirror_controls mirror; // LATCHI renderer-local controls
-    struct sc_mirror_watchdog watchdog;
-    bool recovery_requested;
 
     struct sc_size frame_size;
     struct sc_size content_size; // rotated frame_size
@@ -233,7 +229,4 @@ sc_screen_disable_hwdec(struct sc_screen *screen) {
     return sc_texture_disable_hwdec(&screen->tex);
 }
 
-/* LATCHI: non-blocking main-thread recovery poll (static frames are allowed). */
-bool sc_screen_poll_recovery(struct sc_screen *screen, uint64_t now);
-bool sc_screen_request_video_reset(struct sc_screen *screen, uint64_t now);
 #endif
