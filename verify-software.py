@@ -7,6 +7,7 @@ No phone, physical gamepad, USB, audio output or GameHub test is performed.
 """
 from pathlib import Path
 import argparse, json, os, re, shlex, shutil, subprocess
+import release_tools as rt
 ROOT = Path(__file__).resolve().parent
 CACHE = Path(os.environ.get('MIRROR_BUILD_CACHE', str(Path.home()/'.cache/latchi-mirror-original')))
 PACK = CACHE/'package/LATCHI-Mirror-Original-x64'
@@ -15,9 +16,10 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('platform',choices=['native','windows'])
 p.add_argument('--report',type=Path,required=True,help='local test receipt (outside the release source is recommended)')
 p.add_argument('--wine',default='/usr/lib/wine/wine64')
+p.add_argument('--build-only',action='store_true',help='compile harnesses only, do not claim execution')
 a = p.parse_args()
 env = dict(os.environ)
-env['SCRCPY_ICON_DIR'] = str(ROOT/'scrcpy/app/data')
+env['SCRCPY_ICON_DIR'] = str(PACK)
 env.setdefault('LIBGL_ALWAYS_SOFTWARE','1')
 records=[]
 def run(cmd, **kwargs):
@@ -50,7 +52,7 @@ objs=[str(f) for f in sorted(objdir.glob(suffix)) if f.name not in ['src_main.c.
 if not objs:raise SystemExit('Missing compiled production objects')
 flags=shlex.split(subprocess.check_output(['pkg-config','--cflags','--libs']+PKGS,env=env,text=True))
 results_dir=CACHE/(a.platform+'-regressions');results_dir.mkdir(exist_ok=True)
-for name in ['panel','screen_gamepad']:
+for name in ['panel','effects','screen_gamepad']:
     out=results_dir/('test_latchi_'+name+ext)
     cmd=[cc,'-std=c11','-D_GNU_SOURCE','-DSC_TEST','-g','-O0','-Wall','-Wextra','-Werror',
          '-I'+str(ROOT/'scrcpy/app/src'),'-I'+str(build/'app'),'-I'+str(build),
@@ -64,10 +66,11 @@ for name in ['panel','screen_gamepad']:
     if a.platform=='windows':cmd+=['-static-libgcc','-lws2_32','-lmingw32']
     cmd+=['-o',str(out)]
     run(cmd,env=env)
+    if a.build_only:continue
     if a.platform=='windows':
         # Adjacent DLLs: no WINEPATH, PATH injection, installed scrcpy or old ZIP.
         for dll in PACK.glob('*.dll'):shutil.copy2(dll,results_dir/dll.name)
-        for image in ['scrcpy.png','disconnected.png']:shutil.copy2(PACK/image,results_dir/image)
+        for image in ['scrcpy.png','disconnected.png','latchi-icon.png','gamecontrollerdb.txt']:shutil.copy2(PACK/image,results_dir/image)
         childenv=dict(env);childenv.pop('WINEPATH',None)
         childenv['SCRCPY_ICON_DIR']='Z:'+str(results_dir).replace('/','\\')
         text=run([a.wine,out],env=childenv,cwd=results_dir)
@@ -76,6 +79,8 @@ for name in ['panel','screen_gamepad']:
     if not match:raise SystemExit(f'Missing PASS record: {name}')
     records.append({'name':name,'checks':int(match[1]),'result':'PASS','output':text})
 a.report.parent.mkdir(parents=True,exist_ok=True)
-a.report.write_text(json.dumps({'edition':'Original','version':'1.0.0','platform':a.platform,
+a.report.write_text(json.dumps({'edition':'Original','version':'1.1.0','platform':a.platform,
+    'compiled_only':a.build_only,'build_inputs_digest':rt.input_digest(),
+    'binary_sha256':{f.name:rt.file_sha(f) for f in PACK.glob('*.exe') if f.name!='adb.exe'},
     'results':records,'limits':['software tests only','not physical Windows/phone/USB/controller/GameHub/audio output','no measured end-to-end latency or universal compatibility claim']},indent=2)+'\n')
-print('PASS receipt:',a.report)
+print('COMPILED ONLY (not executed):' if a.build_only else 'PASS receipt:',a.report)

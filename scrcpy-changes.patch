@@ -1,62 +1,230 @@
 --- a/app/meson.build
 +++ b/app/meson.build
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,7 @@
  src = [
      'src/main.c',
 +    'src/latchi_panel.c',
++    'src/latchi_effects.c',
      'src/adb/adb.c',
      'src/adb/adb_device.c',
      'src/adb/adb_parser.c',
 --- a/app/scrcpy-windows.rc
 +++ b/app/scrcpy-windows.rc
+@@ -1,6 +1,6 @@
+ #include <winuser.h>
+ 
+-0 ICON "data/icon.ico"
++0 ICON "../../launcher/assets/gamer-stream-original.ico"
+ 1 RT_MANIFEST "scrcpy-windows.manifest"
+ 2 VERSIONINFO
+ BEGIN
 @@ -8,12 +8,12 @@
    BEGIN
      BLOCK "040904E4"
      BEGIN
 -      VALUE "FileDescription", "Display and control your Android device"
-+      VALUE "FileDescription", "LATCHI Mirror Original - display-only scrcpy fork"
++      VALUE "FileDescription", "LATCHI Mirror Original - scrcpy-based USB / Wi-Fi / UHID client"
        VALUE "InternalName", "scrcpy"
        VALUE "LegalCopyright", "Romain Vimont, Genymobile"
        VALUE "OriginalFilename", "scrcpy.exe"
 -      VALUE "ProductName", "scrcpy"
 -      VALUE "ProductVersion", "5.0.1"
 +      VALUE "ProductName", "LATCHI Mirror Original"
-+      VALUE "ProductVersion", "1.0.0 (scrcpy 5.0.1)"
++      VALUE "ProductVersion", "1.1.0 (scrcpy 5.0.1)"
      END
    END
    BLOCK "VarFileInfo"
---- a/app/src/screen.c
-+++ b/app/src/screen.c
-@@ -188,7 +188,7 @@
- static void
- compute_content_rect(struct sc_size window_size, struct sc_size content_size,
-                      bool is_icon, enum sc_render_fit render_fit,
--                     SDL_FRect *rect) {
-+                     bool display_cover, SDL_FRect *rect) {
-     // Only upscale video frames, not icon
-     if (is_icon) {
-         if (content_size.width <= window_size.width
-@@ -200,6 +200,10 @@
-             rect->h = content_size.height;
-             return;
-         }
-+    } else if (display_cover && sc_latchi_cover_rect(window_size.width,
-+                    window_size.height, content_size.width, content_size.height,
-+                    rect)) {
-+        return; // GPU display transform only, encoded capture is unchanged.
-     } else if (render_fit == SC_RENDER_FIT_UNSCALED) {
-         // Cast to float first because input sizes are unsigned
-         float x = ((float) window_size.width - content_size.width) / 2.f;
-@@ -249,7 +253,7 @@
-     struct sc_size window_size = sc_sdl_get_window_size(screen->window);
-     compute_content_rect(window_size, screen->content_size,
-                          screen->is_icon_active, screen->render_fit,
--                         &screen->rect);
-+                         screen->latchi.mode == SC_LATCHI_FILL, &screen->rect);
+--- a/app/src/audio_player.c
++++ b/app/src/audio_player.c
+@@ -113,6 +113,10 @@
+         return false;
+     }
+ 
++    LOGI("Audio: SDL driver=%s; logical SYSTEM DEFAULT playback. "
++         "Select TV/HDMI in Windows sound settings; capture and buffers are stock.",
++         SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "unknown");
++
+     ap->device = SDL_GetAudioStreamDevice(ap->stream);
+     assert(ap->device);
+ 
+--- a/app/src/hid/hid_gamepad.c
++++ b/app/src/hid/hid_gamepad.c
+@@ -240,6 +240,10 @@
+                              struct sc_hid_open *hid_open,
+                              uint32_t gamepad_id) {
+     assert(gamepad_id != SC_GAMEPAD_ID_INVALID);
++    if (sc_hid_gamepad_slot_find(hid, gamepad_id) != -1) {
++        LOGD("Gamepad already has a HID slot: %" PRIu32, gamepad_id);
++        return false;
++    }
+     ssize_t slot_idx = sc_hid_gamepad_slot_find(hid, SC_GAMEPAD_ID_INVALID);
+     if (slot_idx == -1) {
+         LOGW("No gamepad slot available for new gamepad %" PRIu32, gamepad_id);
+--- a/app/src/input_manager.c
++++ b/app/src/input_manager.c
+@@ -1044,6 +1044,12 @@
+     }
+ 
+     if (event->type == SDL_EVENT_GAMEPAD_ADDED) {
++        // SDL events are idempotent: a duplicate must not create another
++        // Android HID slot or increment the SDL open reference count.
++        if (SDL_GetGamepadFromID(event->which)) {
++            LOGD("Ignoring duplicate SDL gamepad-added event: %u", event->which);
++            return;
++        }
+         SDL_Gamepad *sdl_gamepad = SDL_OpenGamepad(event->which);
+         if (!sdl_gamepad) {
+             LOGW("Could not open gamepad: %s", SDL_GetError());
+--- a/app/src/scrcpy.c
++++ b/app/src/scrcpy.c
+@@ -38,6 +38,7 @@
+ # include "usb/usb.h"
+ #endif
+ #include "util/acksync.h"
++#include "util/file.h"
+ #include "util/log.h"
+ #include "util/rand.h"
+ #include "util/str.h"
+@@ -143,6 +144,16 @@
+             case SC_EVENT_AOA_OPEN_ERROR:
+                 LOGE("AOA open error");
+                 return SCRCPY_EXIT_FAILURE;
++            case SDL_EVENT_AUDIO_DEVICE_ADDED:
++            case SDL_EVENT_AUDIO_DEVICE_REMOVED:
++            case SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED:
++                if (!event.adevice.recording) {
++                    const char *name = SDL_GetAudioDeviceName(event.adevice.which);
++                    LOGI("Windows/system playback event %u, device %u (%s). "
++                         "SDL logical default follows OS output; buffers unchanged.",
++                         event.type, event.adevice.which, name ? name : "removed/default");
++                }
++                break;
+             case SC_EVENT_TIME_LIMIT_REACHED:
+                 LOGI("Time limit reached");
+                 return SCRCPY_EXIT_SUCCESS;
+@@ -297,30 +308,6 @@
+     sc_rand_init(&rand);
+     // Only use 31 bits to avoid issues with signed values on the Java-side
+     return sc_rand_u32(&rand) & 0x7FFFFFFF;
+-}
+-
+-static void
+-init_sdl_gamepads(void) {
+-    // Trigger a SDL_EVENT_GAMEPAD_ADDED event for all gamepads already
+-    // connected
+-    int count;
+-    SDL_JoystickID *joysticks = SDL_GetJoysticks(&count);
+-    if (!joysticks) {
+-        LOGE("Could not list joysticks: %s", SDL_GetError());
+-        return;
+-    }
+-
+-    for (int i = 0; i < count; ++i) {
+-        SDL_JoystickID joystick = joysticks[i];
+-        if (SDL_IsGamepad(joystick)) {
+-            SDL_Event event;
+-            event.gdevice.type = SDL_EVENT_GAMEPAD_ADDED;
+-            event.gdevice.which = joystick;
+-            SDL_PushEvent(&event);
+-        }
+-    }
+-
+-    SDL_free(joysticks);
  }
  
- // render the texture to the renderer
-@@ -340,6 +344,12 @@
+ static void
+@@ -545,8 +532,10 @@
+     }
+ 
+     if (options->gamepad_input_mode != SC_GAMEPAD_INPUT_MODE_DISABLED) {
+-        if (!SDL_Init(SDL_INIT_GAMEPAD)) {
+-            LOGE("Could not initialize SDL gamepad: %s", SDL_GetError());
++        // Enumerate joysticks early, but do not generate GAMEPAD_ADDED until
++        // await_for_server() has stopped discarding unrelated startup events.
++        if (!SDL_Init(SDL_INIT_JOYSTICK)) {
++            LOGE("Could not initialize SDL joystick: %s", SDL_GetError());
+             goto end;
+         }
+     }
+@@ -566,6 +555,27 @@
+     }
+ 
+     LOGD("Server connected");
++
++    if (options->gamepad_input_mode != SC_GAMEPAD_INPUT_MODE_DISABLED) {
++        if (!SDL_Init(SDL_INIT_GAMEPAD)) {
++            LOGE("Could not initialize SDL gamepad: %s", SDL_GetError());
++            goto end;
++        }
++        char *mapping_path = sc_file_get_local_path("gamecontrollerdb.txt");
++        if (mapping_path) {
++            int added = SDL_AddGamepadMappingsFromFile(mapping_path);
++            if (added < 0) {
++                LOGW("Optional controller mappings unavailable: %s", SDL_GetError());
++            } else {
++                LOGI("Controller mappings loaded: %d; SDL %d.%d.%d", added,
++                     SDL_VERSIONNUM_MAJOR(SDL_GetVersion()),
++                     SDL_VERSIONNUM_MINOR(SDL_GetVersion()),
++                     SDL_VERSIONNUM_MICRO(SDL_GetVersion()));
++            }
++            free(mapping_path);
++        }
++    }
++
+ 
+     // It is necessarily initialized here, since the device is connected
+     struct sc_server_info *info = &s->server.info;
+@@ -1012,10 +1022,6 @@
+         timeout_started = true;
+     }
+ 
+-    if (options->control
+-            && options->gamepad_input_mode != SC_GAMEPAD_INPUT_MODE_DISABLED) {
+-        init_sdl_gamepads();
+-    }
+ 
+     if (options->control && options->start_app) {
+         assert(controller);
+--- a/app/src/screen.c
++++ b/app/src/screen.c
+@@ -248,7 +248,9 @@
+ sc_screen_update_content_rect(struct sc_screen *screen) {
+     struct sc_size window_size = sc_sdl_get_window_size(screen->window);
+     compute_content_rect(window_size, screen->content_size,
+-                         screen->is_icon_active, screen->render_fit,
++                         screen->is_icon_active,
++                         (SDL_GetWindowFlags(screen->window) & SDL_WINDOW_FULLSCREEN)
++                             ? SC_RENDER_FIT_STRETCHED : screen->render_fit,
+                          &screen->rect);
+ }
+ 
+@@ -308,7 +310,10 @@
+         // always align to a physical pixel
+         geometry.x = (int32_t) geometry.x;
+         geometry.y = (int32_t) geometry.y;
+-        ok = SDL_RenderTexture(renderer, texture, srcrect, &geometry);
++        ok = screen->is_icon_active
++            ? SDL_RenderTexture(renderer, texture, srcrect, &geometry)
++            : sc_latchi_render_texture(&screen->latchi, renderer, texture,
++                                      srcrect, &geometry, 0, 0, false);
+     } else {
+         unsigned cw_rotation = sc_orientation_get_rotation(orientation);
+         double angle = 90 * cw_rotation;
+@@ -331,8 +336,11 @@
+         // always align to a physical pixel
+         dstrect->x = (int32_t) dstrect->x;
+         dstrect->y = (int32_t) dstrect->y;
+-        ok = SDL_RenderTextureRotated(renderer, texture, srcrect, dstrect,
+-                                      angle, NULL, flip);
++        ok = screen->is_icon_active
++            ? SDL_RenderTextureRotated(renderer, texture, srcrect, dstrect,
++                                       angle, NULL, flip)
++            : sc_latchi_render_texture(&screen->latchi, renderer, texture,
++                                      srcrect, dstrect, angle, flip, true);
+     }
+ 
+     if (!ok) {
+@@ -340,6 +348,12 @@
      }
  
  end:
@@ -69,21 +237,19 @@
      sc_sdl_render_present(renderer);
  }
  
-@@ -531,6 +541,8 @@
+@@ -531,6 +545,7 @@
      screen->camera = params->camera;
      screen->window_aspect_ratio_lock = params->window_aspect_ratio_lock;
      screen->render_fit = params->render_fit;
-+    sc_latchi_panel_init(&screen->latchi, params->window_aspect_ratio_lock,
-+                          params->render_fit == SC_RENDER_FIT_STRETCHED);
++    sc_latchi_panel_init(&screen->latchi);
      screen->flex_display = params->flex_display;
  
      screen->bg.r = (params->background_color >> 16) & 0xFF;
-@@ -1170,6 +1182,37 @@
+@@ -1170,6 +1185,24 @@
  
  void
  sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
-+    // UI-only interception. Keyboard, gamepad, capture, decoder, audio and
-+    // original event-loop implementations remain untouched official code.
++    // Pointer-only UI interception. No keyboard/gamepad/touch remapping.
 +    bool pointer = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN
 +                || event->type == SDL_EVENT_MOUSE_BUTTON_UP
 +                || event->type == SDL_EVENT_MOUSE_MOTION
@@ -96,18 +262,6 @@
 +        if (sc_latchi_panel_event(&screen->latchi, event, &action)) {
 +            if (action == SC_LATCHI_FULLSCREEN) {
 +                sc_screen_toggle_fullscreen(screen); // original implementation
-+            } else if (action == SC_LATCHI_FIT || action == SC_LATCHI_FILL
-+                       || action == SC_LATCHI_STRETCH) {
-+                screen->render_fit = action == SC_LATCHI_STRETCH
-+                                   ? SC_RENDER_FIT_STRETCHED
-+                                   : SC_RENDER_FIT_LETTERBOX;
-+                screen->window_aspect_ratio_lock = action == SC_LATCHI_FIT
-+                                            && screen->latchi.initial_aspect_lock;
-+                if (screen->window_aspect_ratio_lock) {
-+                    set_aspect_ratio(screen, screen->content_size);
-+                } else {
-+                    SDL_SetWindowAspectRatio(screen->window, 0, 0);
-+                }
 +            }
 +            sc_screen_render(screen, true);
 +            return;
@@ -116,6 +270,23 @@
      switch (event->type) {
          case SC_EVENT_OPEN_WINDOW: {
              struct sc_size *size = event->user.data1;
+@@ -1215,14 +1248,15 @@
+         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+             LOGD("Switched to fullscreen mode");
+             assert(screen->video);
++            sc_screen_render(screen, true);
+             return;
+         case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+             LOGD("Switched to windowed mode");
+             assert(screen->video);
+             if (is_windowed(screen)) {
+                 apply_pending_resize(screen);
+-                sc_screen_render(screen, true);
+             }
++            sc_screen_render(screen, true);
+             return;
+         case SC_EVENT_DEVICE_DISCONNECTED:
+             assert(!screen->disconnected);
 --- a/app/src/screen.h
 +++ b/app/src/screen.h
 @@ -11,6 +11,7 @@
@@ -135,46 +306,113 @@
      struct sc_frame_sink frame_sink; // frame sink trait
  
  #ifndef NDEBUG
+--- a/app/src/uhid/gamepad_uhid.c
++++ b/app/src/uhid/gamepad_uhid.c
+@@ -31,6 +31,13 @@
+ 
+     if (!sc_controller_push_msg(gamepad->controller, &msg)) {
+         LOGE("Could not push UHID_INPUT message (%s)", name);
++    } else {
++        static bool first_input_reported;
++        if (!first_input_reported) {
++            first_input_reported = true;
++            LOGI("First gamepad UHID_INPUT queued (PC event -> control queue). "
++                 "Game/app support is not confirmed by this log.");
++        }
+     }
+ }
+ 
+@@ -48,6 +55,9 @@
+ 
+     if (!sc_controller_push_msg(gamepad->controller, &msg)) {
+         LOGE("Could not push UHID_CREATE message (gamepad)");
++    } else {
++        LOGI("UHID_CREATE queued for gamepad slot %u. This is not Android acknowledgment; "
++             "check server errors and Android input diagnostics.", hid_open->hid_id);
+     }
+ }
+ 
+--- /dev/null
++++ b/app/src/latchi_effects.c
+@@ -0,0 +1,50 @@
++/* Cheap, opt-in SDR display operations only. Apache-2.0. */
++#include "latchi_panel.h"
++#include <string.h>
++#include "util/log.h"
++static bool draw(SDL_Renderer *r,SDL_Texture *t,const SDL_FRect *src,
++                 const SDL_FRect *dst,double angle,SDL_FlipMode flip,bool rotated) {
++    return rotated?SDL_RenderTextureRotated(r,t,src,dst,angle,NULL,flip)
++                  :SDL_RenderTexture(r,t,src,dst);
++}
++bool sc_latchi_render_texture(struct sc_latchi_panel *p,SDL_Renderer *r,
++                             SDL_Texture *t,const SDL_FRect *src,
++                             const SDL_FRect *dst,double angle,
++                             SDL_FlipMode flip,bool rotated) {
++    if(!p->nearest&&!p->gain)return draw(r,t,src,dst,angle,flip,rotated);
++    SDL_ScaleMode scale=SDL_SCALEMODE_LINEAR;
++    bool changed_scale=false;
++    if(p->nearest) {
++        changed_scale=SDL_GetTextureScaleMode(t,&scale)
++                   &&SDL_SetTextureScaleMode(t,SDL_SCALEMODE_NEAREST);
++        if(!changed_scale) {
++            p->nearest=false;p->nearest_blocked=true;
++            LOGW("PC nearest scaling unavailable; original display retained");
++        }
++    }
++    bool ok=draw(r,t,src,dst,angle,flip,rotated);
++    if(p->gain&&ok) {
++        const char *name=SDL_GetRendererName(r);
++        float red=1,green=1,blue=1;
++        SDL_BlendMode blend=SDL_BLENDMODE_NONE;
++        bool state=SDL_GetTextureColorModFloat(t,&red,&green,&blue)
++                &&SDL_GetTextureBlendMode(t,&blend);
++        bool capable=name&&strcmp(name,"software")&&state;
++        bool applied=false;
++        if(capable) {
++            applied=SDL_SetTextureColorModFloat(t,red*.06f,green*.06f,blue*.06f)
++                  &&SDL_SetTextureBlendMode(t,SDL_BLENDMODE_ADD);
++            if(applied)applied=draw(r,t,src,dst,angle,flip,rotated);
++        }
++        if(state) {
++            SDL_SetTextureColorModFloat(t,red,green,blue);
++            SDL_SetTextureBlendMode(t,blend);
++        }
++        if(!applied) {
++            p->gain=false;p->gain_blocked=true;
++            LOGW("Optional SDR gain unavailable; original draw retained (no extra framebuffer)");
++        }
++    }
++    if(changed_scale)SDL_SetTextureScaleMode(t,scale);
++    return ok;
++}
 --- /dev/null
 +++ b/app/src/latchi_panel.c
-@@ -0,0 +1,108 @@
-+/* LATCHI Mirror Original Edition1.0.0 — display-only additions, Apache-2.0.
-+ * No decoder/codec/audio/controller processing, pixel readback, telemetry or timer.
-+ * Mouse gestures starting on the overlay never leak a release to the phone;
-+ * gestures starting on the phone keep their matching motion/release there.
+@@ -0,0 +1,100 @@
++/* LATCHI Mirror Original 1.1.0 — Apache-2.0.
++ * Mouse gestures captured here never leak a release to the phone.
++ * No keyboard, touch, controller, media queue, or phone setting interception.
 + */
 +#include "latchi_panel.h"
 +#include <string.h>
-+
-+#define PW 320.f
-+#define PH 236.f
++#define PW 360.f
++#define PH 266.f
 +static bool in(float x,float y,float a,float b,float w,float h) {
 +    return x>=a&&x<a+w&&y>=b&&y<b+h;
 +}
-+void sc_latchi_panel_init(struct sc_latchi_panel *p,bool lock,bool stretched) {
++void sc_latchi_panel_init(struct sc_latchi_panel *p) {
 +    memset(p,0,sizeof(*p));p->scale=1;
-+    p->mode=stretched?SC_LATCHI_STRETCH:SC_LATCHI_FIT;
-+    p->initial_aspect_lock=lock;
 +}
 +void sc_latchi_panel_layout(struct sc_latchi_panel *p,int w,int h) {
 +    p->width=w>0?(float)w:1;p->height=h>0?(float)h:1;
-+    p->scale=SDL_min(1.25f,SDL_min(p->width/350.f,p->height/315.f));
-+    if(p->scale<.05f)p->scale=.05f;
-+}
-+bool sc_latchi_cover_rect(int w,int h,int sw,int sh,SDL_FRect *r) {
-+    if(w<=0||h<=0||sw<=0||sh<=0||!r)return false;
-+    float factor=SDL_max((float)w/sw,(float)h/sh);
-+    r->w=sw*factor;r->h=sh*factor;
-+    r->x=(w-r->w)/2.f;r->y=(h-r->h)/2.f;
-+    return true;
++    p->scale=SDL_min(1.25f,SDL_min(p->width/390.f,p->height/340.f));
++    if(p->scale<.001f)p->scale=.001f;
 +}
 +bool sc_latchi_panel_event(struct sc_latchi_panel *p,const SDL_Event *e,
-+                            enum sc_latchi_action *a) {
++                          enum sc_latchi_action *a) {
 +    *a=SC_LATCHI_NONE;
 +    if(e->type==SDL_EVENT_WINDOW_FOCUS_LOST) {
 +        p->captured_buttons=0;return false;
 +    }
-+    /* Keyboard/gamepad/touch events keep exactly the original scrcpy route. */
 +    if(e->type!=SDL_EVENT_MOUSE_BUTTON_DOWN&&e->type!=SDL_EVENT_MOUSE_BUTTON_UP
 +            &&e->type!=SDL_EVENT_MOUSE_MOTION&&e->type!=SDL_EVENT_MOUSE_WHEEL)
 +        return false;
@@ -203,11 +441,14 @@
 +    if(icon){p->open=!p->open;return true;}
 +    float rx=x-(right-PW-12),ry=y-62;
 +    if(in(rx,ry,PW-38,8,30,30))p->open=false;
-+    else if(in(rx,ry,12,70,PW-24,30))*a=SC_LATCHI_FIT;
-+    else if(in(rx,ry,12,108,PW-24,30))*a=SC_LATCHI_FILL;
-+    else if(in(rx,ry,12,146,PW-24,30))*a=SC_LATCHI_STRETCH;
-+    else if(in(rx,ry,12,184,PW-24,34))*a=SC_LATCHI_FULLSCREEN;
-+    if(*a==SC_LATCHI_FIT||*a==SC_LATCHI_FILL||*a==SC_LATCHI_STRETCH)p->mode=*a;
++    else if(in(rx,ry,12,70,PW-24,34))*a=SC_LATCHI_FULLSCREEN;
++    else if(in(rx,ry,12,112,PW-24,30)&&!p->nearest_blocked) {
++        p->nearest=!p->nearest;*a=SC_LATCHI_NEAREST;
++    } else if(in(rx,ry,12,150,PW-24,30)&&!p->gain_blocked) {
++        p->gain=!p->gain;*a=SC_LATCHI_GAIN;
++    } else if(in(rx,ry,12,190,PW-24,32)) {
++        p->nearest=p->gain=false;*a=SC_LATCHI_ORIGINAL;
++    }
 +    return true;
 +}
 +static void box(SDL_Renderer *r,float x,float y,float w,float h,
@@ -236,93 +477,123 @@
 +        float x=right-PW-12,y=62;
 +        box(r,x+3,y+4,PW,PH,0,0,0,120);box(r,x,y,PW,PH,17,26,39,250);
 +        box(r,x,y,PW,3,72,225,195,255);
-+        text(r,x+14,y+18,"LATCHI MIRROR / AFFICHAGE");text(r,x+PW-27,y+18,"X");
-+        text(r,x+14,y+44,"ORIGINAL 1.0.0 / USB + UHID");
-+        button(r,x+12,y+70,30,"FIT - IMAGE ENTIERE",p->mode==SC_LATCHI_FIT);
-+        button(r,x+12,y+108,30,"FILL - BORDS COUPES",p->mode==SC_LATCHI_FILL);
-+        button(r,x+12,y+146,30,"ETIRER - IMAGE DEFORMEE",p->mode==SC_LATCHI_STRETCH);
-+        button(r,x+12,y+184,34,full?"QUITTER PLEIN ECRAN":"PLEIN ECRAN",full);
++        text(r,x+14,y+18,"LATCHI ORIGINAL 1.1.0 / PC");text(r,x+PW-27,y+18,"X");
++        text(r,x+14,y+44,full?"PLEIN ECRAN = IMAGE ETIREE":"FENETRE = PROPORTIONS NORMALES");
++        button(r,x+12,y+70,34,full?"QUITTER PLEIN ECRAN":"PLEIN ECRAN + ETIRER",full);
++        button(r,x+12,y+112,30,p->nearest_blocked?"PIXELS RETRO / INDISPONIBLE":p->nearest?"PIXELS NETS (RETRO) : ON":"PIXELS NETS (RETRO) : OFF",p->nearest);
++        button(r,x+12,y+150,30,p->gain_blocked?"ECLAT SDR / INDISPONIBLE":p->gain?"ECLAT SDR +6% : ON":"ECLAT SDR +6% : OFF",p->gain);
++        button(r,x+12,y+190,32,"ORIGINAL / DESACTIVER LES EFFETS",!p->nearest&&!p->gain);
++        text(r,x+14,y+238,"PAS DE HDR / PAS DE FRAME GENERATION");
 +    }
 +    SDL_SetRenderScale(r,sx,sy);SDL_SetRenderDrawBlendMode(r,blend);
 +    SDL_SetRenderDrawColor(r,red,green,blue,alpha);
 +}
 --- /dev/null
 +++ b/app/src/latchi_panel.h
-@@ -0,0 +1,28 @@
-+/* LATCHI Mirror Original Edition1.0.0 — display-only additions, Apache-2.0. */
+@@ -0,0 +1,30 @@
++/* LATCHI Mirror Original 1.1.0 — PC display controls, Apache-2.0. */
 +#ifndef SC_LATCHI_PANEL_H
 +#define SC_LATCHI_PANEL_H
 +#include <stdbool.h>
 +#include <stdint.h>
 +#include <SDL3/SDL.h>
-+
 +enum sc_latchi_action {
-+    SC_LATCHI_NONE, SC_LATCHI_FIT, SC_LATCHI_FILL,
-+    SC_LATCHI_STRETCH, SC_LATCHI_FULLSCREEN,
++    SC_LATCHI_NONE, SC_LATCHI_FULLSCREEN, SC_LATCHI_NEAREST,
++    SC_LATCHI_GAIN, SC_LATCHI_ORIGINAL,
 +};
 +struct sc_latchi_panel {
-+    bool open, initial_aspect_lock;
-+    enum sc_latchi_action mode;
++    bool open, nearest, gain, nearest_blocked, gain_blocked;
 +    uint32_t captured_buttons;
 +    float width, height, scale;
 +};
-+void sc_latchi_panel_init(struct sc_latchi_panel *p, bool aspect_lock,
-+                          bool stretched);
++void sc_latchi_panel_init(struct sc_latchi_panel *p);
 +void sc_latchi_panel_layout(struct sc_latchi_panel *p, int width, int height);
 +bool sc_latchi_panel_event(struct sc_latchi_panel *p, const SDL_Event *event,
-+                            enum sc_latchi_action *action);
++                          enum sc_latchi_action *action);
 +void sc_latchi_panel_draw(const struct sc_latchi_panel *p, SDL_Renderer *renderer,
-+                           bool fullscreen);
-+/* Cover is a display transform only: no crop or resize of encoded phone video. */
-+bool sc_latchi_cover_rect(int width, int height, int source_width,
-+                           int source_height, SDL_FRect *out);
++                         bool fullscreen);
++/* Zero effects: exactly one original SDL draw, no extra target/readback/shader.
++ * Nearest: intentional retro/pixel-art scaling, not reconstructed detail.
++ * Gain: one optional additive SDR +6% pass; unsupported renderer -> bypass.
++ * Restores all modified texture state; no capture/decoder/buffer changes. */
++bool sc_latchi_render_texture(struct sc_latchi_panel *p, SDL_Renderer *r,
++                             SDL_Texture *t, const SDL_FRect *src,
++                             const SDL_FRect *dst, double angle,
++                             SDL_FlipMode flip, bool rotated);
 +#endif
 --- /dev/null
-+++ b/app/tests/test_latchi_panel.c
-@@ -0,0 +1,39 @@
-+/* Display-only unit regression, Apache-2.0. Not a phone test. */
++++ b/app/tests/test_latchi_effects.c
+@@ -0,0 +1,32 @@
++/* Apache-2.0. Pixel readback exists ONLY in this test, never in production. */
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <math.h>
++#include <string.h>
 +#include "latchi_panel.h"
 +static unsigned checks;
-+#define CHECK(x) do {++checks;if(!(x)){fprintf(stderr,"FAIL line%d: %s\n",__LINE__,#x);abort();}} while(0)
++#define CHECK(x) do{++checks;if(!(x)){fprintf(stderr,"FAIL %d: %s / %s\n",__LINE__,#x,SDL_GetError());abort();}}while(0)
++static Uint8 sample(SDL_Renderer *r,int x,int y) {
++ SDL_Surface *s=SDL_RenderReadPixels(r,NULL);CHECK(s);SDL_Surface *rgba=SDL_ConvertSurface(s,SDL_PIXELFORMAT_RGBA32);CHECK(rgba);
++ Uint8 red=*((Uint8*)rgba->pixels+y*rgba->pitch+x*4);SDL_DestroySurface(rgba);SDL_DestroySurface(s);return red;
++}
++static void clear(SDL_Renderer *r){CHECK(SDL_SetRenderDrawColor(r,0,0,0,255));CHECK(SDL_RenderClear(r));}
++int main(void){
++ CHECK(SDL_Init(SDL_INIT_VIDEO));SDL_Window *w=SDL_CreateWindow("LATCHI opt-in SDR regression",64,64,SDL_WINDOW_HIDDEN);CHECK(w);SDL_Renderer *r=SDL_CreateRenderer(w,NULL);CHECK(r);
++ printf("Display regression renderer: %s (not physical owner GPU)\n",SDL_GetRendererName(r));
++ SDL_Surface *source=SDL_CreateSurface(2,2,SDL_PIXELFORMAT_RGBA32);CHECK(source);CHECK(SDL_FillSurfaceRect(source,NULL,SDL_MapSurfaceRGB(source,128,128,128)));
++ SDL_Texture *t=SDL_CreateTextureFromSurface(r,source);CHECK(t);SDL_DestroySurface(source);CHECK(SDL_SetTextureBlendMode(t,SDL_BLENDMODE_NONE));
++ struct sc_latchi_panel p;sc_latchi_panel_init(&p);clear(r);CHECK(SDL_RenderTexture(r,t,NULL,NULL));Uint8 baseline=sample(r,20,20);CHECK(baseline>=120&&baseline<=136);
++ clear(r);CHECK(sc_latchi_render_texture(&p,r,t,NULL,NULL,0,0,false));CHECK(sample(r,20,20)==baseline);CHECK(!p.gain&&!p.nearest);
++ p.gain=true;clear(r);CHECK(sc_latchi_render_texture(&p,r,t,NULL,NULL,0,0,false));Uint8 gained=sample(r,20,20);
++ if(p.gain_blocked)CHECK(gained==baseline&&!p.gain);else CHECK(gained>baseline&&gained<=baseline+12&&p.gain);
++ float red,green,blue;SDL_BlendMode blend;CHECK(SDL_GetTextureColorModFloat(t,&red,&green,&blue));CHECK(fabsf(red-1)<.001f&&fabsf(green-1)<.001f&&fabsf(blue-1)<.001f);CHECK(SDL_GetTextureBlendMode(t,&blend)&&blend==SDL_BLENDMODE_NONE);
++ p.nearest=true;p.gain=false;CHECK(SDL_SetTextureScaleMode(t,SDL_SCALEMODE_LINEAR));clear(r);CHECK(sc_latchi_render_texture(&p,r,t,NULL,NULL,90,SDL_FLIP_HORIZONTAL,true));SDL_ScaleMode mode;CHECK(SDL_GetTextureScaleMode(t,&mode)&&mode==SDL_SCALEMODE_LINEAR);
++ sc_latchi_panel_init(&p);clear(r);CHECK(sc_latchi_render_texture(&p,r,t,NULL,NULL,0,0,false));CHECK(sample(r,20,20)==baseline);
++ SDL_DestroyTexture(t);SDL_DestroyRenderer(r);SDL_DestroyWindow(w);
++ // Explicit software backend: unsupported extra pass safely becomes original.
++ SDL_Surface *out=SDL_CreateSurface(64,64,SDL_PIXELFORMAT_RGBA32);CHECK(out);r=SDL_CreateSoftwareRenderer(out);CHECK(r);source=SDL_CreateSurface(2,2,SDL_PIXELFORMAT_RGBA32);CHECK(source);CHECK(SDL_FillSurfaceRect(source,NULL,SDL_MapSurfaceRGB(source,128,128,128)));t=SDL_CreateTextureFromSurface(r,source);CHECK(t);SDL_DestroySurface(source);
++ sc_latchi_panel_init(&p);p.gain=true;clear(r);CHECK(sc_latchi_render_texture(&p,r,t,NULL,NULL,0,0,false));CHECK(p.gain_blocked&&!p.gain);CHECK(sample(r,20,20)==128);
++ SDL_DestroyTexture(t);SDL_DestroyRenderer(r);SDL_DestroySurface(out);SDL_Quit();
++ printf("PC display effects: %u checks PASS; real SDR gain when supported, state restore, original bypass, safe software fallback; no HDR/framegen/detail recovery\n",checks);return 0;
++}
+--- /dev/null
++++ b/app/tests/test_latchi_panel.c
+@@ -0,0 +1,31 @@
++/* Apache-2.0. Pointer ownership and independent default-OFF PC controls. */
++#include <stdio.h>
++#include <stdlib.h>
++#include "latchi_panel.h"
++static unsigned checks;
++#define CHECK(x) do{++checks;if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);abort();}}while(0)
 +static bool click(struct sc_latchi_panel *p,float x,float y,bool down,enum sc_latchi_action *a){
-+ SDL_Event e={.type=down?SDL_EVENT_MOUSE_BUTTON_DOWN:SDL_EVENT_MOUSE_BUTTON_UP};
-+ e.button.button=SDL_BUTTON_LEFT;e.button.x=x*p->scale;e.button.y=y*p->scale;
-+ return sc_latchi_panel_event(p,&e,a);
++ SDL_Event e={.type=down?SDL_EVENT_MOUSE_BUTTON_DOWN:SDL_EVENT_MOUSE_BUTTON_UP};e.button.button=SDL_BUTTON_LEFT;e.button.x=x*p->scale;e.button.y=y*p->scale;return sc_latchi_panel_event(p,&e,a);
 +}
 +int main(void){
-+ struct sc_latchi_panel p;sc_latchi_panel_init(&p,true,false);sc_latchi_panel_layout(&p,960,540);
-+ CHECK(p.mode==SC_LATCHI_FIT&&!p.open&&p.initial_aspect_lock);
-+ float right=p.width/p.scale;enum sc_latchi_action a;
-+ CHECK(click(&p,right-34,30,true,&a)&&p.open);CHECK(a==SC_LATCHI_NONE);
-+ CHECK(click(&p,2,2,false,&a));CHECK(!p.captured_buttons);
-+ const float ys[]={85,123,161,200};
-+ const enum sc_latchi_action actions[]={SC_LATCHI_FIT,SC_LATCHI_FILL,SC_LATCHI_STRETCH,SC_LATCHI_FULLSCREEN};
-+ for(unsigned i=0;i<4;++i){CHECK(click(&p,right-320,62+ys[i],true,&a));CHECK(a==actions[i]);CHECK(click(&p,1,1,false,&a));}
-+ CHECK(click(&p,right-34,30,true,&a)&&!p.open);CHECK(click(&p,1,1,false,&a));
-+ /* A gesture starting on video keeps its release, even over the icon. */
-+ CHECK(!click(&p,10,300,true,&a));CHECK(!click(&p,right-34,30,false,&a));
-+ for(unsigned k=SDL_EVENT_KEY_DOWN;k<=SDL_EVENT_KEY_UP;++k){SDL_Event e={.type=k};CHECK(!sc_latchi_panel_event(&p,&e,&a));}
-+ SDL_Event pad={.type=SDL_EVENT_GAMEPAD_AXIS_MOTION};CHECK(!sc_latchi_panel_event(&p,&pad,&a));
-+ SDL_Event bad={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};bad.button.x=(right-34)*p.scale;bad.button.y=30*p.scale;
-+ bad.button.button=0;CHECK(!sc_latchi_panel_event(&p,&bad,&a));bad.button.button=33;CHECK(!sc_latchi_panel_event(&p,&bad,&a));
-+ CHECK(click(&p,right-34,30,true,&a));SDL_Event lost={.type=SDL_EVENT_WINDOW_FOCUS_LOST};
-+ CHECK(!sc_latchi_panel_event(&p,&lost,&a));CHECK(!p.captured_buttons);
++ struct sc_latchi_panel p;enum sc_latchi_action a;
 + for(int w=111;w<2200;w+=137)for(int h=99;h<1400;h+=131){
-+  SDL_FRect r;CHECK(sc_latchi_cover_rect(w,h,1080,2400,&r));
-+  CHECK(r.w+0.01f>=w&&r.h+0.01f>=h);CHECK(r.x<=.01f&&r.y<=.01f);
-+  CHECK(fabsf(r.w/r.h-1080.f/2400.f)<.00001f);
-+  CHECK(fabsf((r.x+r.w/2)-w/2.f)<.01f&&fabsf((r.y+r.h/2)-h/2.f)<.01f);
++  sc_latchi_panel_init(&p);sc_latchi_panel_layout(&p,w,h);CHECK(!p.open&&!p.nearest&&!p.gain&&!p.nearest_blocked&&!p.gain_blocked);
++  float right=p.width/p.scale;
++  CHECK(click(&p,right-34,30,true,&a)&&p.open&&a==SC_LATCHI_NONE);CHECK(click(&p,0,0,false,&a));
++  const float ys[]={85,127,165,206};const enum sc_latchi_action actions[]={SC_LATCHI_FULLSCREEN,SC_LATCHI_NEAREST,SC_LATCHI_GAIN,SC_LATCHI_ORIGINAL};
++  for(unsigned i=0;i<4;++i){CHECK(click(&p,right-190,62+ys[i],true,&a)&&a==actions[i]);CHECK(click(&p,0,0,false,&a));if(i==1)CHECK(p.nearest&&!p.gain);if(i==2)CHECK(p.nearest&&p.gain);}
++  CHECK(!p.nearest&&!p.gain);
++  p.nearest_blocked=p.gain_blocked=true;
++  for(unsigned i=1;i<3;++i){CHECK(click(&p,right-190,62+ys[i],true,&a)&&a==SC_LATCHI_NONE);CHECK(click(&p,0,0,false,&a));}
++  CHECK(!p.nearest&&!p.gain);
++  CHECK(click(&p,right-34,30,true,&a)&&!p.open);CHECK(click(&p,0,0,false,&a));
++  CHECK(!click(&p,10,300,true,&a));CHECK(!click(&p,right-34,30,false,&a));
 + }
-+ SDL_FRect r;CHECK(!sc_latchi_cover_rect(0,2,2,2,&r));CHECK(!sc_latchi_cover_rect(2,2,0,2,&r));CHECK(!sc_latchi_cover_rect(2,2,2,2,NULL));
-+ printf("display panel: %u checks PASS; hit testing, gesture ownership, fullscreen action, cover geometry, no key/gamepad interception\n",checks);return 0;
++ for(unsigned type=SDL_EVENT_KEY_DOWN;type<=SDL_EVENT_TEXT_INPUT;++type){SDL_Event e={.type=type};CHECK(!sc_latchi_panel_event(&p,&e,&a));}
++ for(unsigned type=SDL_EVENT_GAMEPAD_AXIS_MOTION;type<=SDL_EVENT_GAMEPAD_REMOVED;++type){SDL_Event e={.type=type};CHECK(!sc_latchi_panel_event(&p,&e,&a));}
++ SDL_Event touch={.type=SDL_EVENT_FINGER_DOWN};CHECK(!sc_latchi_panel_event(&p,&touch,&a));
++ SDL_Event bad={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};bad.button.x=p.width-34*p.scale;bad.button.y=30*p.scale;bad.button.button=0;CHECK(!sc_latchi_panel_event(&p,&bad,&a));bad.button.button=33;CHECK(!sc_latchi_panel_event(&p,&bad,&a));
++ float right=p.width/p.scale;CHECK(click(&p,right-34,30,true,&a));SDL_Event lost={.type=SDL_EVENT_WINDOW_FOCUS_LOST};CHECK(!sc_latchi_panel_event(&p,&lost,&a));CHECK(!p.captured_buttons);
++ printf("display panel: %u checks PASS; default OFF, independent toggles, original bypass, no fit/fill menu, pointer ownership, no key/gamepad/touch interception\n",checks);return 0;
 +}
 --- /dev/null
 +++ b/app/tests/test_latchi_screen_gamepad.c
-@@ -0,0 +1,94 @@
-+/* LATCHI Original display + UNMODIFIED SDL/input_manager/UHID/controller path.
+@@ -0,0 +1,110 @@
++/* LATCHI Original display + repaired SDL startup/idempotent UHID path.
 + * Virtual PC gamepad, synthetic video, queue serialization only. No phone,
 + * physical USB/controller/GameHub or end-to-end latency is tested here.
 + */
@@ -346,7 +617,7 @@
 +}
 +static void button_ui(struct sc_screen *s,int row){
 + SDL_PumpEvents();int w,h;SDL_GetWindowSize(s->window,&w,&h);sc_latchi_panel_layout(&s->latchi,w,h);
-+ float x=w-180*s->latchi.scale,y=(62+(row==0?85:row==1?123:row==2?161:201))*s->latchi.scale;
++ float x=w-180*s->latchi.scale,y=(62+(row==0?85:row==1?127:row==2?165:206))*s->latchi.scale;
 + pointer(s,x,y,true);pointer(s,x,y,false);SDL_SyncWindow(s->window);
 + SDL_Event expose={.type=SDL_EVENT_WINDOW_EXPOSED};sc_screen_handle_event(s,&expose);
 +}
@@ -359,8 +630,8 @@
 +}
 +int main(void){
 + struct scrcpy_cli_args args={.opts=scrcpy_options_default};
-+ char *av[]={"scrcpy","--select-usb","--gamepad=uhid","--window-title=LATCHI Mirror Original 1.0.0"};
-+ CHECK(scrcpy_parse_args(&args,4,av));CHECK(args.opts.select_usb);CHECK(args.opts.gamepad_input_mode==SC_GAMEPAD_INPUT_MODE_UHID);
++ char *av[]={"scrcpy","--serial=EXPLICIT-TEST-PHONE","--gamepad=uhid","--window-title=LATCHI Mirror Original 1.1.0"};
++ CHECK(scrcpy_parse_args(&args,4,av));CHECK(!strcmp(args.opts.serial,"EXPLICIT-TEST-PHONE"));CHECK(args.opts.gamepad_input_mode==SC_GAMEPAD_INPUT_MODE_UHID);
 + CHECK(args.opts.max_size==scrcpy_options_default.max_size);CHECK(!args.opts.max_fps&&!args.opts.video_encoder&&!args.opts.video_codec_options);
 + struct scrcpy_cli_args stock={.opts=scrcpy_options_default};char *defaults[]={"scrcpy"};CHECK(scrcpy_parse_args(&stock,1,defaults));
 + CHECK(args.opts.video_bit_rate==stock.opts.video_bit_rate);CHECK(args.opts.audio_buffer==stock.opts.audio_buffer);
@@ -368,7 +639,13 @@
 + CHECK(args.opts.hwdec_mode==stock.opts.hwdec_mode&&!args.opts.render_driver);
 + CHECK(args.opts.render_fit==stock.opts.render_fit&&args.opts.window_aspect_ratio_lock==stock.opts.window_aspect_ratio_lock);
 + CHECK(args.opts.keyboard_input_mode==stock.opts.keyboard_input_mode&&args.opts.mouse_input_mode==stock.opts.mouse_input_mode);
-+ CHECK(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMEPAD|SDL_INIT_EVENTS));CHECK(sc_main_thread_init());
++ CHECK(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_JOYSTICK|SDL_INIT_EVENTS));CHECK(sc_main_thread_init());
++ SDL_VirtualJoystickDesc desc;SDL_INIT_INTERFACE(&desc);desc.type=SDL_JOYSTICK_TYPE_GAMEPAD;desc.naxes=6;desc.nbuttons=15;
++ desc.axis_mask=(1u<<6)-1;desc.button_mask=(1u<<15)-1;desc.name="LATCHI preconnected SDL startup test gamepad";
++ SDL_JoystickID id=SDL_AttachVirtualJoystick(&desc);CHECK(id);
++ SDL_PumpEvents();SDL_FlushEvents(SDL_EVENT_FIRST,SDL_EVENT_LAST); // await_for_server discards these
++ CHECK(!(SDL_WasInit(SDL_INIT_GAMEPAD)&SDL_INIT_GAMEPAD));CHECK(SDL_Init(SDL_INIT_GAMEPAD));CHECK(SDL_IsGamepad(id));
++
 + struct sc_controller c;static const struct sc_controller_callbacks callbacks={.on_ended=ended};CHECK(sc_controller_init(&c,SC_SOCKET_NONE,&callbacks,NULL));
 + struct sc_gamepad_uhid gp;sc_gamepad_uhid_init(&gp,&c);
 + struct sc_screen s;struct sc_screen_params p={.video=true,.window_title="LATCHI Original regression",
@@ -383,19 +660,29 @@
 + CHECK(s.frame_sink.ops->push(&s.frame_sink,f)==SC_SINK_OK);CHECK(sc_dequeue_event(SC_EVENT_NEW_FRAME,&e));sc_screen_handle_event(&s,&e);CHECK(sc_texture_get(&s.tex));
 + CHECK(s.rect.w<640&&s.rect.h<=360.1f);CHECK(!s.latchi.open);
 + open_panel(&s);CHECK(s.latchi.open);CHECK(!c.queue.size);
-+ button_ui(&s,1);CHECK(s.latchi.mode==SC_LATCHI_FILL);CHECK(s.rect.w>=639.9f&&s.rect.h>360&&s.rect.y<0);
++ CHECK(!s.latchi.nearest&&!s.latchi.gain);
++ button_ui(&s,1);CHECK(s.latchi.nearest&&!s.latchi.gain);CHECK(s.render_fit==SC_RENDER_FIT_LETTERBOX);
++ button_ui(&s,2);CHECK(s.latchi.gain||s.latchi.gain_blocked);
++ button_ui(&s,3);CHECK(!s.latchi.nearest&&!s.latchi.gain);CHECK(s.render_fit==SC_RENDER_FIT_LETTERBOX);
 + struct sc_point center=sc_screen_convert_window_to_frame_coords(&s,320,180);CHECK(abs(center.x-180)<=1&&abs(center.y-360)<=1);
-+ button_ui(&s,2);CHECK(s.render_fit==SC_RENDER_FIT_STRETCHED);CHECK(fabsf(s.rect.w-640)<.1f&&fabsf(s.rect.h-360)<.1f);
-+ button_ui(&s,0);CHECK(s.render_fit==SC_RENDER_FIT_LETTERBOX&&s.latchi.mode==SC_LATCHI_FIT);
-+ button_ui(&s,3);CHECK(SDL_GetWindowFlags(s.window)&SDL_WINDOW_FULLSCREEN);
-+ button_ui(&s,3);CHECK(!(SDL_GetWindowFlags(s.window)&SDL_WINDOW_FULLSCREEN));CHECK(!c.queue.size);
-+ SDL_VirtualJoystickDesc desc;SDL_INIT_INTERFACE(&desc);desc.type=SDL_JOYSTICK_TYPE_GAMEPAD;desc.naxes=6;desc.nbuttons=15;
-+ desc.axis_mask=(1u<<6)-1;desc.button_mask=(1u<<15)-1;desc.name="LATCHI original-path virtual test gamepad";
-+ SDL_JoystickID id=SDL_AttachVirtualJoystick(&desc);CHECK(id&&SDL_IsGamepad(id));
++ for(unsigned repeat=0;repeat<5;++repeat) {
++  button_ui(&s,0);CHECK(SDL_GetWindowFlags(s.window)&SDL_WINDOW_FULLSCREEN);
++  int fw,fh;CHECK(SDL_GetWindowSize(s.window,&fw,&fh));CHECK(fabsf(s.rect.w-fw)<1&&fabsf(s.rect.h-fh)<1&&fabsf(s.rect.x)<1&&fabsf(s.rect.y)<1);
++  CHECK(s.render_fit==SC_RENDER_FIT_LETTERBOX); // fullscreen is transient, not a destructive setting
++  struct sc_point middle=sc_screen_convert_window_to_frame_coords(&s,fw/2,fh/2);CHECK(abs(middle.x-180)<=2&&abs(middle.y-360)<=2);
++  button_ui(&s,0);CHECK(!(SDL_GetWindowFlags(s.window)&SDL_WINDOW_FULLSCREEN));
++  CHECK(fabsf(s.rect.w/s.rect.h-.5f)<.001f);CHECK(!c.queue.size);
++ }
++ // SDL emits exactly one event for the controller connected BEFORE gamepad init.
++ CHECK(SDL_PeepEvents(&e,1,SDL_GETEVENT,SDL_EVENT_GAMEPAD_ADDED,SDL_EVENT_GAMEPAD_ADDED)==1);CHECK(e.gdevice.which==id);
++ CHECK(SDL_PeepEvents(&e,1,SDL_PEEKEVENT,SDL_EVENT_GAMEPAD_ADDED,SDL_EVENT_GAMEPAD_ADDED)==0);
 + e=(SDL_Event){.type=SDL_EVENT_GAMEPAD_ADDED};e.gdevice.which=id;sc_screen_handle_event(&s,&e);
 + struct sc_control_msg *m=tail(&c);CHECK(m->type==SC_CONTROL_MSG_TYPE_UHID_CREATE);
 + CHECK(m->uhid_create.vendor_id==0x045e&&m->uhid_create.product_id==0x028e);
 + CHECK(!strcmp(m->uhid_create.name,"Microsoft X-Box 360 Pad"));CHECK(m->uhid_create.report_desc_size>30);
++ CHECK(c.queue.size==1);
++ sc_screen_handle_event(&s,&e);sc_screen_handle_event(&s,&e);CHECK(c.queue.size==1); // duplicates do not allocate extra HID/refcount
++ struct sc_hid_open duplicate;CHECK(!sc_hid_gamepad_generate_open(&gp.hid,&duplicate,id));CHECK(c.queue.size==1);
 + uint16_t hid_id=m->uhid_create.id;uint8_t bytes[SC_CONTROL_MSG_MAX_SIZE];CHECK(sc_control_msg_serialize(m,bytes)>m->uhid_create.report_desc_size);clear(&c);
 + const int16_t values[]={-32768,-200,0,200,32767};
 + for(unsigned a=0;a<6;++a)for(unsigned v=0;v<5;++v){
@@ -409,10 +696,10 @@
 +  e.type=SDL_EVENT_GAMEPAD_BUTTON_UP;sc_screen_handle_event(&s,&e);m=tail(&c);
 +  CHECK(!m->uhid_input.data[12]&&!m->uhid_input.data[13]&&!m->uhid_input.data[14]);clear(&c);
 + }
-+ /* Controller remains on the ORIGINAL route even while the display panel is open. */
++ /* Controller retains the upstream report format even while the display panel is open. */
 + CHECK(s.latchi.open);axis(&s,id,SDL_GAMEPAD_AXIS_LEFTX,100);CHECK(u16(tail(&c)->uhid_input.data)==32868);clear(&c);
 + e=(SDL_Event){.type=SDL_EVENT_GAMEPAD_REMOVED};e.gdevice.which=id;sc_screen_handle_event(&s,&e);
 + m=tail(&c);CHECK(m->type==SC_CONTROL_MSG_TYPE_UHID_DESTROY&&m->uhid_create.id==hid_id);clear(&c);CHECK(SDL_DetachVirtualJoystick(id));
 + av_frame_free(&f);s.frame_sink.ops->close(&s.frame_sink);sc_screen_interrupt(&s);sc_screen_join(&s);sc_screen_destroy(&s);sc_controller_destroy(&c);sc_main_thread_destroy();SDL_Quit();
-+ printf("original screen/gamepad: %u checks PASS; actual overlay/fullscreen/geometry and stock SDL-to-UHID Xbox360 create,6axes,15buttons,release,serialization; NOT phone/GameHub/USB latency testing\n",checks);return 0;
++ printf("original screen/gamepad: %u checks PASS; actual auto-stretch/restore/default-OFF/SDL startup/deduplication and SDL-to-UHID Xbox360 create,6axes,15buttons,release,serialization; NOT phone/GameHub/USB latency testing\n",checks);return 0;
 +}

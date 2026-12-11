@@ -1,6 +1,5 @@
-* text=auto eol=lf
-*.png binary
-*.ico binary
-*.bin binary
-*.tar.xz binary
-*.tar.gz binary
+# Unified-diff context lines intentionally contain a single prefix space.
+scrcpy-changes.patch -whitespace
+# Preserve upstream notices/database byte-for-byte, including their whitespace.
+licenses/*.txt -whitespace
+launcher/gamecontrollerdb.txt -whitespace

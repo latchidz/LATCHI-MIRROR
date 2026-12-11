@@ -1,16 +1,28 @@
-LATCHI Mirror Original Edition 1.0.0 / Windows Intel-AMD x64
+LATCHI Mirror Original Edition 1.1.0 / Windows Intel-AMD x64
 
-Independent display-only fork of scrcpy 5.0.1 (Apache-2.0).
+Independent scrcpy 5.0.1 fork (Apache-2.0), no affiliation/endorsement.
 Upstream: https://github.com/Genymobile/scrcpy
 Commit: a60891aea193d92e7e5c3942700eca63f9d19a5f
-All original authors, copyright notices, licenses and build scripts are retained.
-New LATCHI source is Apache-2.0. No affiliation or endorsement is implied.
-Product version1.0.0 is not the upstream protocol/version5.0.1.
+Original authors, copyright, licenses, build scripts and histories retained.
+New LATCHI source and AI-generated gamer-streaming icon: Apache-2.0.
+Product 1.1.0 is not the upstream protocol/version 5.0.1.
 
-The PC client is rebuilt with a floating display panel and Fill geometry.
+Changes: native explicit-device USB/TLS Wi-Fi session manager, default-OFF
+lightweight PC display operations, automatic fullscreen stretch, controller
+startup/deduplication/mappings/diagnostics, playback-device informational logs,
+per-user installer and standard GitHub Actions workflow. Full patch included.
 Android server, official ADB helpers and runtime DLLs are UNMODIFIED official
-scrcpy-win64-v5.0.1 artifacts. A tiny native x64 USB/UHID launcher is added.
-No comparison engine, old custom input/decoder/recovery/color code is bundled.
+scrcpy-win64-v5.0.1 artifacts. Capture/codec/decoder/media queue defaults remain.
+No old custom media pipeline, simulated HDR, frame generation or security bypass.
+
+SDL GameControllerDB: zlib license, licenses/SDL_GameControllerDB-LICENSE.txt.
+Original database (not claimed as LATCHI-authored): launcher/gamecontrollerdb.txt;
+repository, exact commit and hashes: launcher/CONTROLLER-DB.json. No alterations.
+
+NSIS installer machinery: zlib/libpng plus LZMA special-exception notices;
+aggregate licensing included in
+licenses/NSIS-LICENSE.txt. Original project https://nsis.sourceforge.io .
+The distributed Setup incorporates its standard unmodified installer machinery.
 
 FFmpeg 9.0.2: LGPL2.1-or-later (confirmed from the actual official avcodec DLL).
   Full original source: source/third-party/sources/ffmpeg-9.0.2.tar.xz

@@ -240,6 +240,10 @@ sc_hid_gamepad_generate_open(struct sc_hid_gamepad *hid,
                              struct sc_hid_open *hid_open,
                              uint32_t gamepad_id) {
     assert(gamepad_id != SC_GAMEPAD_ID_INVALID);
+    if (sc_hid_gamepad_slot_find(hid, gamepad_id) != -1) {
+        LOGD("Gamepad already has a HID slot: %" PRIu32, gamepad_id);
+        return false;
+    }
     ssize_t slot_idx = sc_hid_gamepad_slot_find(hid, SC_GAMEPAD_ID_INVALID);
     if (slot_idx == -1) {
         LOGW("No gamepad slot available for new gamepad %" PRIu32, gamepad_id);

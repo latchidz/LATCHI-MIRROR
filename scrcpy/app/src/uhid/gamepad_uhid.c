@@ -31,6 +31,13 @@ sc_gamepad_uhid_send_input(struct sc_gamepad_uhid *gamepad,
 
     if (!sc_controller_push_msg(gamepad->controller, &msg)) {
         LOGE("Could not push UHID_INPUT message (%s)", name);
+    } else {
+        static bool first_input_reported;
+        if (!first_input_reported) {
+            first_input_reported = true;
+            LOGI("First gamepad UHID_INPUT queued (PC event -> control queue). "
+                 "Game/app support is not confirmed by this log.");
+        }
     }
 }
 
@@ -48,6 +55,9 @@ sc_gamepad_uhid_send_open(struct sc_gamepad_uhid *gamepad,
 
     if (!sc_controller_push_msg(gamepad->controller, &msg)) {
         LOGE("Could not push UHID_CREATE message (gamepad)");
+    } else {
+        LOGI("UHID_CREATE queued for gamepad slot %u. This is not Android acknowledgment; "
+             "check server errors and Android input diagnostics.", hid_open->hid_id);
     }
 }
 

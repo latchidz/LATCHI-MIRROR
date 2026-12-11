@@ -4,21 +4,28 @@
   "upstream_tag": "v5.0.1",
   "upstream_commit": "a60891aea193d92e7e5c3942700eca63f9d19a5f",
   "upstream_tree": "eb740a30415199219479610728420ebcfd8a9064",
-  "latest_release_at_verification": "v5.0.1",
+  "latest_release_at_verification": "v5.0.1 (baseline verification; not a moving latest claim)",
   "latest_published_at": "2026-10-08T06:44:27Z",
   "modified_original_files": [
     "app/meson.build",
     "app/scrcpy-windows.rc",
+    "app/src/audio_player.c",
+    "app/src/hid/hid_gamepad.c",
+    "app/src/input_manager.c",
+    "app/src/scrcpy.c",
     "app/src/screen.c",
-    "app/src/screen.h"
+    "app/src/screen.h",
+    "app/src/uhid/gamepad_uhid.c"
   ],
   "added_files_in_upstream_tree": [
+    "app/src/latchi_effects.c",
     "app/src/latchi_panel.c",
     "app/src/latchi_panel.h",
+    "app/tests/test_latchi_effects.c",
     "app/tests/test_latchi_panel.c",
     "app/tests/test_latchi_screen_gamepad.c"
   ],
-  "unmodified_file_count": 383,
+  "unmodified_file_count": 378,
   "original_file_count": 387,
   "official_sha256": {
     ".github/FUNDING.yml": "bf0720cd352967637ea6661a264dfdd537aa5802024a763a17402a94561de6e7",

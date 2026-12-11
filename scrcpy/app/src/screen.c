@@ -188,7 +188,7 @@ sc_screen_is_relative_mode(struct sc_screen *screen) {
 static void
 compute_content_rect(struct sc_size window_size, struct sc_size content_size,
                      bool is_icon, enum sc_render_fit render_fit,
-                     bool display_cover, SDL_FRect *rect) {
+                     SDL_FRect *rect) {
     // Only upscale video frames, not icon
     if (is_icon) {
         if (content_size.width <= window_size.width
@@ -200,10 +200,6 @@ compute_content_rect(struct sc_size window_size, struct sc_size content_size,
             rect->h = content_size.height;
             return;
         }
-    } else if (display_cover && sc_latchi_cover_rect(window_size.width,
-                    window_size.height, content_size.width, content_size.height,
-                    rect)) {
-        return; // GPU display transform only, encoded capture is unchanged.
     } else if (render_fit == SC_RENDER_FIT_UNSCALED) {
         // Cast to float first because input sizes are unsigned
         float x = ((float) window_size.width - content_size.width) / 2.f;
@@ -252,8 +248,10 @@ static void
 sc_screen_update_content_rect(struct sc_screen *screen) {
     struct sc_size window_size = sc_sdl_get_window_size(screen->window);
     compute_content_rect(window_size, screen->content_size,
-                         screen->is_icon_active, screen->render_fit,
-                         screen->latchi.mode == SC_LATCHI_FILL, &screen->rect);
+                         screen->is_icon_active,
+                         (SDL_GetWindowFlags(screen->window) & SDL_WINDOW_FULLSCREEN)
+                             ? SC_RENDER_FIT_STRETCHED : screen->render_fit,
+                         &screen->rect);
 }
 
 // render the texture to the renderer
@@ -312,7 +310,10 @@ sc_screen_render(struct sc_screen *screen, bool update_content_rect) {
         // always align to a physical pixel
         geometry.x = (int32_t) geometry.x;
         geometry.y = (int32_t) geometry.y;
-        ok = SDL_RenderTexture(renderer, texture, srcrect, &geometry);
+        ok = screen->is_icon_active
+            ? SDL_RenderTexture(renderer, texture, srcrect, &geometry)
+            : sc_latchi_render_texture(&screen->latchi, renderer, texture,
+                                      srcrect, &geometry, 0, 0, false);
     } else {
         unsigned cw_rotation = sc_orientation_get_rotation(orientation);
         double angle = 90 * cw_rotation;
@@ -335,8 +336,11 @@ sc_screen_render(struct sc_screen *screen, bool update_content_rect) {
         // always align to a physical pixel
         dstrect->x = (int32_t) dstrect->x;
         dstrect->y = (int32_t) dstrect->y;
-        ok = SDL_RenderTextureRotated(renderer, texture, srcrect, dstrect,
-                                      angle, NULL, flip);
+        ok = screen->is_icon_active
+            ? SDL_RenderTextureRotated(renderer, texture, srcrect, dstrect,
+                                       angle, NULL, flip)
+            : sc_latchi_render_texture(&screen->latchi, renderer, texture,
+                                      srcrect, dstrect, angle, flip, true);
     }
 
     if (!ok) {
@@ -541,8 +545,7 @@ sc_screen_init(struct sc_screen *screen,
     screen->camera = params->camera;
     screen->window_aspect_ratio_lock = params->window_aspect_ratio_lock;
     screen->render_fit = params->render_fit;
-    sc_latchi_panel_init(&screen->latchi, params->window_aspect_ratio_lock,
-                          params->render_fit == SC_RENDER_FIT_STRETCHED);
+    sc_latchi_panel_init(&screen->latchi);
     screen->flex_display = params->flex_display;
 
     screen->bg.r = (params->background_color >> 16) & 0xFF;
@@ -1182,8 +1185,7 @@ sc_disconnect_on_timeout(struct sc_disconnect *d, void *userdata) {
 
 void
 sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
-    // UI-only interception. Keyboard, gamepad, capture, decoder, audio and
-    // original event-loop implementations remain untouched official code.
+    // Pointer-only UI interception. No keyboard/gamepad/touch remapping.
     bool pointer = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN
                 || event->type == SDL_EVENT_MOUSE_BUTTON_UP
                 || event->type == SDL_EVENT_MOUSE_MOTION
@@ -1196,18 +1198,6 @@ sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
         if (sc_latchi_panel_event(&screen->latchi, event, &action)) {
             if (action == SC_LATCHI_FULLSCREEN) {
                 sc_screen_toggle_fullscreen(screen); // original implementation
-            } else if (action == SC_LATCHI_FIT || action == SC_LATCHI_FILL
-                       || action == SC_LATCHI_STRETCH) {
-                screen->render_fit = action == SC_LATCHI_STRETCH
-                                   ? SC_RENDER_FIT_STRETCHED
-                                   : SC_RENDER_FIT_LETTERBOX;
-                screen->window_aspect_ratio_lock = action == SC_LATCHI_FIT
-                                            && screen->latchi.initial_aspect_lock;
-                if (screen->window_aspect_ratio_lock) {
-                    set_aspect_ratio(screen, screen->content_size);
-                } else {
-                    SDL_SetWindowAspectRatio(screen->window, 0, 0);
-                }
             }
             sc_screen_render(screen, true);
             return;
@@ -1258,14 +1248,15 @@ sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
             LOGD("Switched to fullscreen mode");
             assert(screen->video);
+            sc_screen_render(screen, true);
             return;
         case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
             LOGD("Switched to windowed mode");
             assert(screen->video);
             if (is_windowed(screen)) {
                 apply_pending_resize(screen);
-                sc_screen_render(screen, true);
             }
+            sc_screen_render(screen, true);
             return;
         case SC_EVENT_DEVICE_DISCONNECTED:
             assert(!screen->disconnected);

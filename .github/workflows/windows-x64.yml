@@ -1,0 +1,113 @@
+name: Original Windows x64 installer
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: original-x64-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    name: Build, source audit and Linux software checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      MIRROR_BUILD_CACHE: ${{ github.workspace }}/.cache/original-ci
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Standard free runner toolchain (no paid/larger/GPU runner)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 binutils-mingw-w64-x86-64 mingw-w64-tools meson ninja-build pkg-config cmake nsis xvfb xauth openbox libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libusb-1.0-0-dev libx11-dev libxext-dev libxi-dev libxrandr-dev libxcursor-dev libxfixes-dev libxss-dev libxtst-dev libegl1-mesa-dev libgl1-mesa-dev libasound2-dev libpulse-dev
+      - name: Verify pinned upstream and prepare exact official Windows SDK
+        run: |
+          python3 verify-upstream.py
+          python3 prepare_sdk.py
+      - name: Build pinned native SDL (Ubuntu 24.04 need not provide SDL3)
+        run: |
+          cmake -S "$MIRROR_BUILD_CACHE/sources/SDL-release-3.4.18" -B "$MIRROR_BUILD_CACHE/native-sdl" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$MIRROR_BUILD_CACHE/native-deps" -DCMAKE_INSTALL_LIBDIR=lib -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_WAYLAND=OFF
+          cmake --build "$MIRROR_BUILD_CACHE/native-sdl" -j2
+          cmake --install "$MIRROR_BUILD_CACHE/native-sdl"
+      - name: Build actual Windows x64 client, launcher and diagnostic
+        run: ./build-win64.sh
+      - name: Twelve unchanged upstream suites and synthetic display/controller tests
+        env:
+          PKG_CONFIG_PATH: ${{ env.MIRROR_BUILD_CACHE }}/native-deps/lib/pkgconfig
+          LD_LIBRARY_PATH: ${{ env.MIRROR_BUILD_CACHE }}/native-deps/lib
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          xvfb-run -a -s '-screen 0 1280x800x24' bash -euc '
+            openbox --sm-disable > "$MIRROR_BUILD_CACHE/openbox.log" 2>&1 & wm=$!
+            trap "kill $wm 2>/dev/null || true" EXIT
+            python3 verify-software.py native --report "$MIRROR_BUILD_CACHE/native.json"
+          '
+          c++ -std=c++17 -Wall -Wextra -Werror launcher/test_connection.cpp -o "$MIRROR_BUILD_CACHE/test_connection"
+          "$MIRROR_BUILD_CACHE/test_connection"
+      - name: Sanitizer coverage (panel and connection policy only)
+        env:
+          PKG_CONFIG_PATH: ${{ env.MIRROR_BUILD_CACHE }}/native-deps/lib/pkgconfig
+          LD_LIBRARY_PATH: ${{ env.MIRROR_BUILD_CACHE }}/native-deps/lib
+        run: |
+          cc -std=c11 -g -O1 -DSC_TEST -fsanitize=address,undefined -fno-omit-frame-pointer -Iscrcpy/app/src scrcpy/app/tests/test_latchi_panel.c scrcpy/app/src/latchi_panel.c $(pkg-config --cflags --libs sdl3) -o "$MIRROR_BUILD_CACHE/panel-asan"
+          ASAN_OPTIONS=detect_leaks=1 "$MIRROR_BUILD_CACHE/panel-asan"
+          c++ -std=c++17 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer launcher/test_connection.cpp -o "$MIRROR_BUILD_CACHE/policy-asan"
+          ASAN_OPTIONS=detect_leaks=1 "$MIRROR_BUILD_CACHE/policy-asan"
+      - name: Compile native-Windows test tools (do not mislabel as executed)
+        run: |
+          python3 verify-software.py windows --build-only --report "$MIRROR_BUILD_CACHE/windows-compiled-only.json"
+          ./test-launcher.sh --build-only
+      - name: Stage committed matching source/licenses and build Setup
+        run: |
+          python3 stage-release.py --native-report "$MIRROR_BUILD_CACHE/native.json"
+          ./build-installer.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          import os,shutil
+          c=Path(os.environ['MIRROR_BUILD_CACHE']);a=c/'artifact';t=a/'test-tools';t.mkdir(parents=True)
+          for f in (c/'installer').iterdir():shutil.copy2(f,a/f.name)
+          for f in (c/'windows-regressions').glob('*.exe'):shutil.copy2(f,t/f.name)
+          for f in (c/'launcher-flow-tools').glob('*.exe'):shutil.copy2(f,t/f.name)
+          shutil.copy2(c/'native.json',a/'linux-build-verification.json')
+          shutil.copy2(c/'stage/stage-receipt.json',a/'stage-receipt.json')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: original-1.1.0-installer-and-tests
+          path: ${{ env.MIRROR_BUILD_CACHE }}/artifact/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  windows:
+    name: Native Windows install, real binaries and safe uninstall
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: original-1.1.0-installer-and-tests
+          path: .ci-input
+      - name: Install in fresh Unicode/spaces path and test actual Windows executables
+        shell: pwsh
+        run: ./verify-windows.ps1 -Artifact "$PWD\.ci-input" -ReportDir "$PWD\windows-results"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: original-1.1.0-native-windows-verification
+          path: windows-results/
+          if-no-files-found: error
+          retention-days: 1

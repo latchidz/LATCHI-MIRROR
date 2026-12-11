@@ -113,6 +113,10 @@ sc_audio_player_frame_sink_open(struct sc_frame_sink *sink,
         return false;
     }
 
+    LOGI("Audio: SDL driver=%s; logical SYSTEM DEFAULT playback. "
+         "Select TV/HDMI in Windows sound settings; capture and buffers are stock.",
+         SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "unknown");
+
     ap->device = SDL_GetAudioStreamDevice(ap->stream);
     assert(ap->device);
 

@@ -1044,6 +1044,12 @@ sc_input_manager_process_gamepad_device(struct sc_input_manager *im,
     }
 
     if (event->type == SDL_EVENT_GAMEPAD_ADDED) {
+        // SDL events are idempotent: a duplicate must not create another
+        // Android HID slot or increment the SDL open reference count.
+        if (SDL_GetGamepadFromID(event->which)) {
+            LOGD("Ignoring duplicate SDL gamepad-added event: %u", event->which);
+            return;
+        }
         SDL_Gamepad *sdl_gamepad = SDL_OpenGamepad(event->which);
         if (!sdl_gamepad) {
             LOGW("Could not open gamepad: %s", SDL_GetError());

@@ -1,0 +1,14 @@
+{
+  "repository": "https://github.com/mdqinc/SDL_GameControllerDB",
+  "commit": "7593c5fe37f730b9a0dba7f60e1cb2d22ee6e4de",
+  "files": {
+    "gamecontrollerdb.txt": {
+      "sha256": "5156e1b381397ae7d06644d28967668fa9efa17fa3764a0d78d9761a6006c61d",
+      "bytes": 616963
+    },
+    "LICENSE": {
+      "sha256": "97f35b302b361680ec1e891e95d2d52097bb95abff361434916d99dc1305f127",
+      "bytes": 884
+    }
+  }
+}

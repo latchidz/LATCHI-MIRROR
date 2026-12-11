@@ -4,6 +4,7 @@ All extraction/prefix/output is generated under the build cache, never in the
 source or an existing app folder. Needs an existing X11 display/window manager.
 Use --integrity-only for file/source checks without Wine or compiled harnesses.
 """
+raise SystemExit("Historical Original1.0.0 ZIP tooling. For Original1.1.0 use stage-release.py / build-installer.sh / verify-installed.py; recover the old tooling from tag mirror-original-v1.0.0 when auditing that release.")
 from pathlib import Path
 import argparse, json, os, re, shutil, subprocess, tempfile, zipfile
 import release_tools as rt

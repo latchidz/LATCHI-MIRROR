@@ -1,6 +1,6 @@
 #include <winuser.h>
 
-0 ICON "data/icon.ico"
+0 ICON "../../launcher/assets/gamer-stream-original.ico"
 1 RT_MANIFEST "scrcpy-windows.manifest"
 2 VERSIONINFO
 BEGIN
@@ -8,12 +8,12 @@ BEGIN
   BEGIN
     BLOCK "040904E4"
     BEGIN
-      VALUE "FileDescription", "LATCHI Mirror Original - display-only scrcpy fork"
+      VALUE "FileDescription", "LATCHI Mirror Original - scrcpy-based USB / Wi-Fi / UHID client"
       VALUE "InternalName", "scrcpy"
       VALUE "LegalCopyright", "Romain Vimont, Genymobile"
       VALUE "OriginalFilename", "scrcpy.exe"
       VALUE "ProductName", "LATCHI Mirror Original"
-      VALUE "ProductVersion", "1.0.0 (scrcpy 5.0.1)"
+      VALUE "ProductVersion", "1.1.0 (scrcpy 5.0.1)"
     END
   END
   BLOCK "VarFileInfo"

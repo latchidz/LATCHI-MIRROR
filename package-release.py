@@ -2,6 +2,7 @@
 """Create one Original1.0.0 ZIP from clean, tested committed source.
 Does not publish, change visibility, overwrite a different archive, or retire files.
 """
+raise SystemExit("Historical Original1.0.0 ZIP tooling. For Original1.1.0 use stage-release.py / build-installer.sh / verify-installed.py; recover the old tooling from tag mirror-original-v1.0.0 when auditing that release.")
 from pathlib import Path
 import argparse, importlib.util, io, json, os, stat, subprocess, tarfile, tempfile, zipfile
 import release_tools as rt

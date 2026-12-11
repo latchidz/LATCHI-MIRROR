@@ -1,6 +1,7 @@
 src = [
     'src/main.c',
     'src/latchi_panel.c',
+    'src/latchi_effects.c',
     'src/adb/adb.c',
     'src/adb/adb_device.c',
     'src/adb/adb_parser.c',

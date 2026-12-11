@@ -38,6 +38,7 @@
 # include "usb/usb.h"
 #endif
 #include "util/acksync.h"
+#include "util/file.h"
 #include "util/log.h"
 #include "util/rand.h"
 #include "util/str.h"
@@ -143,6 +144,16 @@ event_loop(struct scrcpy *s, bool has_screen) {
             case SC_EVENT_AOA_OPEN_ERROR:
                 LOGE("AOA open error");
                 return SCRCPY_EXIT_FAILURE;
+            case SDL_EVENT_AUDIO_DEVICE_ADDED:
+            case SDL_EVENT_AUDIO_DEVICE_REMOVED:
+            case SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED:
+                if (!event.adevice.recording) {
+                    const char *name = SDL_GetAudioDeviceName(event.adevice.which);
+                    LOGI("Windows/system playback event %u, device %u (%s). "
+                         "SDL logical default follows OS output; buffers unchanged.",
+                         event.type, event.adevice.which, name ? name : "removed/default");
+                }
+                break;
             case SC_EVENT_TIME_LIMIT_REACHED:
                 LOGI("Time limit reached");
                 return SCRCPY_EXIT_SUCCESS;
@@ -297,30 +308,6 @@ scrcpy_generate_scid(void) {
     sc_rand_init(&rand);
     // Only use 31 bits to avoid issues with signed values on the Java-side
     return sc_rand_u32(&rand) & 0x7FFFFFFF;
-}
-
-static void
-init_sdl_gamepads(void) {
-    // Trigger a SDL_EVENT_GAMEPAD_ADDED event for all gamepads already
-    // connected
-    int count;
-    SDL_JoystickID *joysticks = SDL_GetJoysticks(&count);
-    if (!joysticks) {
-        LOGE("Could not list joysticks: %s", SDL_GetError());
-        return;
-    }
-
-    for (int i = 0; i < count; ++i) {
-        SDL_JoystickID joystick = joysticks[i];
-        if (SDL_IsGamepad(joystick)) {
-            SDL_Event event;
-            event.gdevice.type = SDL_EVENT_GAMEPAD_ADDED;
-            event.gdevice.which = joystick;
-            SDL_PushEvent(&event);
-        }
-    }
-
-    SDL_free(joysticks);
 }
 
 static void
@@ -545,8 +532,10 @@ scrcpy(struct scrcpy_options *options) {
     }
 
     if (options->gamepad_input_mode != SC_GAMEPAD_INPUT_MODE_DISABLED) {
-        if (!SDL_Init(SDL_INIT_GAMEPAD)) {
-            LOGE("Could not initialize SDL gamepad: %s", SDL_GetError());
+        // Enumerate joysticks early, but do not generate GAMEPAD_ADDED until
+        // await_for_server() has stopped discarding unrelated startup events.
+        if (!SDL_Init(SDL_INIT_JOYSTICK)) {
+            LOGE("Could not initialize SDL joystick: %s", SDL_GetError());
             goto end;
         }
     }
@@ -566,6 +555,27 @@ scrcpy(struct scrcpy_options *options) {
     }
 
     LOGD("Server connected");
+
+    if (options->gamepad_input_mode != SC_GAMEPAD_INPUT_MODE_DISABLED) {
+        if (!SDL_Init(SDL_INIT_GAMEPAD)) {
+            LOGE("Could not initialize SDL gamepad: %s", SDL_GetError());
+            goto end;
+        }
+        char *mapping_path = sc_file_get_local_path("gamecontrollerdb.txt");
+        if (mapping_path) {
+            int added = SDL_AddGamepadMappingsFromFile(mapping_path);
+            if (added < 0) {
+                LOGW("Optional controller mappings unavailable: %s", SDL_GetError());
+            } else {
+                LOGI("Controller mappings loaded: %d; SDL %d.%d.%d", added,
+                     SDL_VERSIONNUM_MAJOR(SDL_GetVersion()),
+                     SDL_VERSIONNUM_MINOR(SDL_GetVersion()),
+                     SDL_VERSIONNUM_MICRO(SDL_GetVersion()));
+            }
+            free(mapping_path);
+        }
+    }
+
 
     // It is necessarily initialized here, since the device is connected
     struct sc_server_info *info = &s->server.info;
@@ -1012,10 +1022,6 @@ aoa_complete:
         timeout_started = true;
     }
 
-    if (options->control
-            && options->gamepad_input_mode != SC_GAMEPAD_INPUT_MODE_DISABLED) {
-        init_sdl_gamepads();
-    }
 
     if (options->control && options->start_app) {
         assert(controller);
