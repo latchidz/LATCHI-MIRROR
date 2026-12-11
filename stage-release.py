@@ -30,6 +30,8 @@ assert rt.file_sha(CACHE/'scrcpy-win64-v5.0.1.zip')=='b12a2c4ee8be317422451fc7dc
 for n in rt.RUNTIME:assert rt.file_sha(PACK/n)==rt.file_sha(original/n),'Changed official runtime '+n
 assert rt.file_sha(PACK/'scrcpy-server')=='764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536'
 for n in ['scrcpy.exe','LATCHI Mirror.exe','controller-check.exe']:
+    imports=subprocess.check_output(['x86_64-w64-mingw32-objdump','-p',str(PACK/n)],text=True).lower()
+    assert not any(x in imports for x in ['dll name: libwinpthread','dll name: libgcc_s','dll name: libstdc++']),'Missing standalone compiler runtime dependency '+n
     data=(PACK/n).read_bytes();pe=int.from_bytes(data[60:64],'little');assert data[:2]==b'MZ' and data[pe:pe+4]==b'PE\0\0' and int.from_bytes(data[pe+4:pe+6],'little')==0x8664,n
 native=json.loads(a.native_report.read_text());assert native['version']==rt.VERSION and native['build_inputs_digest']==rt.input_digest(),'Stale native test report'
 counts={r['name']:r.get('checks',0) for r in native['results']};assert counts['panel']>=3695 and counts['effects']>=52 and counts['screen_gamepad']>=292

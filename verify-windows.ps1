@@ -18,7 +18,9 @@ function Run-Check([string]$Exe,[string[]]$Arguments,[string]$Name,[int]$Expecte
     $stdout=Join-Path $ReportDir ($Name+'.out.log');$stderr=Join-Path $ReportDir ($Name+'.err.log')
     # These fixed test arguments contain no embedded quote/trailing slash.
     $quoted=@($Arguments | ForEach-Object { '"'+$_+'"' })
-    $p=Start-Process -FilePath $Exe -ArgumentList $quoted -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    $parameters=@{FilePath=$Exe;Wait=$true;PassThru=$true;RedirectStandardOutput=$stdout;RedirectStandardError=$stderr}
+    if ($quoted.Count -gt 0) {$parameters.ArgumentList=$quoted}
+    $p=Start-Process @parameters
     if ($p.ExitCode -ne $ExpectedExit) { Get-Content $stdout,$stderr;throw "$Name failed: $($p.ExitCode)" }
     $text=(Get-Content $stdout -Raw -ErrorAction SilentlyContinue)+(Get-Content $stderr -Raw -ErrorAction SilentlyContinue)
     if ($text -match 'Unhandled (exception|page fault)|backtrace:') { throw "$Name crashed" }

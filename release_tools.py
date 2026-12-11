@@ -22,7 +22,7 @@ def input_hashes():
         if not p.is_file() or any(x in FORBIDDEN for x in rel.parts):continue
         if rel.parts[0] in ['launcher','installer','.github'] or str(rel).startswith('scrcpy/app/src/') or str(rel).startswith('scrcpy/app/tests/'):
             paths.append(p)
-        elif len(rel.parts)==1 and (p.suffix in ['.py','.sh','.ini'] or p.name in ['UPSTREAM.json','scrcpy-changes.patch']):paths.append(p)
+        elif len(rel.parts)==1 and (p.suffix in ['.py','.sh','.ini','.ps1'] or p.name in ['UPSTREAM.json','scrcpy-changes.patch']):paths.append(p)
         elif str(rel) in ['scrcpy/meson.build','scrcpy/meson_options.txt','scrcpy/app/meson.build','scrcpy/app/scrcpy-windows.rc','scrcpy/app/scrcpy-windows.manifest']:paths.append(p)
     return {str(p.relative_to(ROOT)):file_sha(p) for p in sorted(paths)}
 def input_digest():return sha(json.dumps(input_hashes(),sort_keys=True,separators=(',',':')).encode())

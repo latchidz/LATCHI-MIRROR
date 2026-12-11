@@ -23,7 +23,7 @@ cp "$CACHE/win64/app/scrcpy.exe" "$PKG/scrcpy.exe"
 x86_64-w64-mingw32-strip "$PKG/scrcpy.exe"
 x86_64-w64-mingw32-windres "$ROOT/launcher/launcher.rc" -I "$ROOT/launcher" -O coff -o "$CACHE/launcher-resource.o"
 x86_64-w64-mingw32-g++ "$ROOT/launcher/launcher.cpp" "$CACHE/launcher-resource.o" \
- -std=c++17 -O2 -Wall -Wextra -Werror -municode -mwindows -static-libgcc -static-libstdc++ \
+ -std=c++17 -O2 -Wall -Wextra -Werror -municode -mwindows -static -static-libgcc -static-libstdc++ \
  -Wl,--dynamicbase,--nxcompat,--no-insert-timestamp -lshell32 -lcomctl32 -lgdi32 -ladvapi32 -o "$PKG/LATCHI Mirror.exe"
 x86_64-w64-mingw32-strip "$PKG/LATCHI Mirror.exe"
 printf '\nOriginal Edition1.1.0 native x64 package built: %s\n' "$PKG"
